@@ -20,5 +20,5 @@ sealed interface AeroRoute {
     data object Login : AeroRoute
     data object AuthHandoff : AeroRoute
     data class Profile(val session: AuthSession) : AeroRoute
-    data object KyotoDemoPreview : AeroRoute
+    data class KyotoDemoPreview(val returnToProfileSession: AuthSession? = null) : AeroRoute
 }

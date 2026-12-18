@@ -8,6 +8,17 @@ val aeroApiBaseUrl = (findProperty("AERO_API_BASE_URL") as? String)
     ?: "https://aero-backend-muy9.onrender.com/"
 val googleWebClientId = (findProperty("GOOGLE_WEB_CLIENT_ID") as? String)
     ?: "454321562817-tuos0pmj1n4g01bk6jg3unfd1k57hlpc.apps.googleusercontent.com"
+val aeroVersionCode = (findProperty("AERO_VERSION_CODE") as? String)?.toIntOrNull() ?: 1
+val aeroVersionName = (findProperty("AERO_VERSION_NAME") as? String) ?: "1.0.0"
+
+val releaseKeystorePath = System.getenv("AERO_RELEASE_KEYSTORE_PATH")
+    ?: (findProperty("AERO_RELEASE_KEYSTORE_PATH") as? String)
+val releaseKeystorePassword = System.getenv("AERO_RELEASE_KEYSTORE_PASSWORD")
+    ?: (findProperty("AERO_RELEASE_KEYSTORE_PASSWORD") as? String)
+val releaseKeyAlias = System.getenv("AERO_RELEASE_KEY_ALIAS")
+    ?: (findProperty("AERO_RELEASE_KEY_ALIAS") as? String)
+val releaseKeyPassword = System.getenv("AERO_RELEASE_KEY_PASSWORD")
+    ?: (findProperty("AERO_RELEASE_KEY_PASSWORD") as? String)
 
 android {
     namespace = "com.aero.travel"
@@ -22,8 +33,8 @@ android {
         applicationId = "com.aero.travel"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = aeroVersionCode
+        versionName = aeroVersionName
 
         buildConfigField("String", "AERO_API_BASE_URL", "\"$aeroApiBaseUrl\"")
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", "\"$googleWebClientId\"")
@@ -31,10 +42,26 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        if (!releaseKeystorePath.isNullOrBlank() &&
+            !releaseKeystorePassword.isNullOrBlank() &&
+            !releaseKeyAlias.isNullOrBlank() &&
+            !releaseKeyPassword.isNullOrBlank()
+        ) {
+            create("release") {
+                storeFile = file(releaseKeystorePath)
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

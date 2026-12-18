@@ -22,7 +22,8 @@ data class AuthResponse(
     val accessToken: String,
     val userId: String,
     val email: String,
-    val displayName: String
+    val displayName: String,
+    val avatarUrl: String? = null
 )
 
 @Serializable

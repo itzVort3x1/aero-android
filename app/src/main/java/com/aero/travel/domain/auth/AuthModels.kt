@@ -30,7 +30,10 @@ data class AuthSession(
  * Extensible sign-in request contract supporting Google OAuth ID token exchange, Dev Login, and Guest Demo.
  */
 sealed interface AuthSignInRequest {
-    data class GoogleIdToken(val idToken: String) : AuthSignInRequest
+    data class GoogleIdToken(
+        val idToken: String,
+        val fallbackAvatarUrl: String? = null
+    ) : AuthSignInRequest
     data class DevCredentials(val email: String, val displayName: String) : AuthSignInRequest
     data object GuestDemo : AuthSignInRequest
 }
@@ -40,3 +43,8 @@ sealed interface AuthResult {
     data object Cancelled : AuthResult
     data class Failure(val message: String) : AuthResult
 }
+
+data class PassportTripSummary(
+    val tripCount: Int,
+    val cityCount: Int
+)

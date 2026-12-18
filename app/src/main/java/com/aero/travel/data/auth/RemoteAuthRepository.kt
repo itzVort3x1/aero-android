@@ -8,6 +8,7 @@ import com.aero.travel.domain.auth.AuthRepository
 import com.aero.travel.domain.auth.AuthResult
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.AuthSignInRequest
+import com.aero.travel.domain.auth.PassportTripSummary
 import com.aero.travel.domain.auth.SessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -31,7 +32,10 @@ class RemoteGoogleAuthStrategy(
     override suspend fun authenticate(request: AuthSignInRequest): AuthResult {
         val googleReq = request as AuthSignInRequest.GoogleIdToken
         val response = authApi.loginWithGoogle(OAuthLoginRequest(idToken = googleReq.idToken))
-        return AuthResult.Success(response.toAuthSession(AuthProvider.GOOGLE))
+        val resolvedAvatar = JwtExpiryDecoder.sanitizeHttpsAvatarUrl(response.avatarUrl)
+            ?: JwtExpiryDecoder.sanitizeHttpsAvatarUrl(googleReq.fallbackAvatarUrl)
+            ?: JwtExpiryDecoder.decodePictureUrl(googleReq.idToken)
+        return AuthResult.Success(response.toAuthSession(AuthProvider.GOOGLE, resolvedAvatar))
     }
 }
 
@@ -123,10 +127,23 @@ class RemoteAuthRepository(
         }
     }
 
-    override suspend fun verifyAuthenticatedTrips(): Result<Int> {
+    override suspend fun verifyAuthenticatedTrips(): Result<Int> =
+        fetchPassportTripSummary().map { it.tripCount }
+
+    override suspend fun fetchPassportTripSummary(): Result<PassportTripSummary> {
         return try {
             val trips = authApi.listMyTrips()
-            Result.success(trips.size)
+            val distinctCities = trips
+                .map { it.destination.trim().lowercase() }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .count()
+            Result.success(
+                PassportTripSummary(
+                    tripCount = trips.size,
+                    cityCount = distinctCities
+                )
+            )
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (ex: HttpException) {
@@ -159,11 +176,15 @@ class RemoteAuthRepository(
     }
 }
 
-private fun AuthResponse.toAuthSession(provider: AuthProvider): AuthSession = AuthSession(
+private fun AuthResponse.toAuthSession(
+    provider: AuthProvider,
+    resolvedAvatarUrl: String? = JwtExpiryDecoder.sanitizeHttpsAvatarUrl(avatarUrl)
+): AuthSession = AuthSession(
     user = AeroUser(
         id = userId,
         displayName = displayName,
-        email = email
+        email = email,
+        avatarUrl = resolvedAvatarUrl
     ),
     provider = provider,
     isGuestDemo = false,

@@ -1,0 +1,155 @@
+name: Release Android APK
+
+on:
+  push:
+    branches: [ master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build Signed Release APK & Publish Release
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configure Gradle caching
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Ensure Gradle wrapper is executable
+        run: chmod +x ./gradlew
+
+      - name: Prepare Android release signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_FILE="$RUNNER_TEMP/aero-release.jks"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 --decode > "$KEYSTORE_FILE"
+            echo "SIGNING_MODE=persistent" >> "$GITHUB_ENV"
+          else
+            STORE_PASS="$(openssl rand -hex 16)"
+            KEY_PASS="$STORE_PASS"
+            KEY_ALIAS="aero-release"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_FILE" \
+              -storetype PKCS12 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 3650 \
+              -alias "$KEY_ALIAS" \
+              -storepass "$STORE_PASS" \
+              -keypass "$KEY_PASS" \
+              -dname "CN=AERO Travel, O=AERO, C=US"
+            echo "SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
+          fi
+
+          SHA1_FP="$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass "$STORE_PASS" | awk -F'SHA1: ' '/SHA1:/{print $2; exit}')"
+          echo "AERO_RELEASE_KEYSTORE_PATH=$KEYSTORE_FILE" >> "$GITHUB_ENV"
+          echo "AERO_RELEASE_KEYSTORE_PASSWORD=$STORE_PASS" >> "$GITHUB_ENV"
+          echo "AERO_RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "AERO_RELEASE_KEY_PASSWORD=$KEY_PASS" >> "$GITHUB_ENV"
+          echo "SIGNING_SHA1=$SHA1_FP" >> "$GITHUB_ENV"
+          echo "::add-mask::$STORE_PASS"
+          echo "::add-mask::$KEY_PASS"
+
+      - name: Run unit tests & Android Lint
+        run: ./gradlew testDebugUnitTest lintDebug --no-daemon --console=plain
+
+      - name: Build signed release APK
+        run: |
+          ./gradlew assembleRelease \
+            -PAERO_VERSION_CODE="${{ github.run_number }}" \
+            -PAERO_VERSION_NAME="1.0.${{ github.run_number }}" \
+            --no-daemon --console=plain
+
+      - name: Verify signed APK
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          test -f "$APK_PATH"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --print-certs "$APK_PATH"
+          ls -lh "$APK_PATH"
+
+      - name: Compute release links
+        env:
+          TAG: v1.0.${{ github.run_number }}
+          MAIL_USER: ${{ secrets.MAIL_USERNAME }}
+          MAIL_PASS: ${{ secrets.MAIL_PASSWORD }}
+          MAIL_TO_SECRET: ${{ secrets.MAIL_TO }}
+        run: |
+          REPO="${{ github.repository }}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          APK_URL="https://github.com/${REPO}/releases/download/${TAG}/app-release.apk"
+          RELEASE_URL="https://github.com/${REPO}/releases/tag/${TAG}"
+          {
+            echo "RELEASE_TAG=${TAG}"
+            echo "APK_DOWNLOAD_URL=${APK_URL}"
+            echo "RELEASE_PAGE_URL=${RELEASE_URL}"
+            echo "SHORT_SHA=${SHORT_SHA}"
+          } >> "$GITHUB_ENV"
+          if [ -n "$MAIL_USER" ] && [ -n "$MAIL_PASS" ]; then
+            echo "MAIL_CONFIGURED=true" >> "$GITHUB_ENV"
+            echo "RESOLVED_MAIL_TO=${MAIL_TO_SECRET:-$MAIL_USER}" >> "$GITHUB_ENV"
+          else
+            echo "MAIL_CONFIGURED=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: aero-android-v1.0.${{ github.run_number }}
+          path: app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: Create GitHub Release with app-release.apk
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: AERO Android ${{ env.RELEASE_TAG }}
+          files: app/build/outputs/apk/release/app-release.apk
+          body: |
+            ## AERO Android ${{ env.RELEASE_TAG }}
+
+            - **Direct APK Download (open on Android phone):** [Download app-release.apk](${{ env.APK_DOWNLOAD_URL }})
+            - **Commit:** `${{ env.SHORT_SHA }}` on `master`
+            - **Signing Mode:** `${{ env.SIGNING_MODE }}` (`SHA-1`: `${{ env.SIGNING_SHA1 }}`)
+          generate_release_notes: true
+
+      - name: Email APK download link
+        if: env.MAIL_CONFIGURED == 'true'
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: smtp.gmail.com
+          server_port: 465
+          secure: true
+          username: ${{ secrets.MAIL_USERNAME }}
+          password: ${{ secrets.MAIL_PASSWORD }}
+          subject: "AERO Android ${{ env.RELEASE_TAG }} APK Ready to Download"
+          to: ${{ env.RESOLVED_MAIL_TO }}
+          from: "AERO Release CI <${{ secrets.MAIL_USERNAME }}>"
+          content_type: text/html
+          body: |
+            <h2>AERO Android ${{ env.RELEASE_TAG }} is ready</h2>
+            <p>A new build from <code>master</code> (<code>${{ env.SHORT_SHA }}</code>) was released.</p>
+            <p>
+              <a href="${{ env.APK_DOWNLOAD_URL }}"><strong>Download app-release.apk directly on your phone</strong></a>
+            </p>
+            <p>Release page: <a href="${{ env.RELEASE_PAGE_URL }}">${{ env.RELEASE_PAGE_URL }}</a></p>
+            <p><small>Signing mode: ${{ env.SIGNING_MODE }} | SHA-1: <code>${{ env.SIGNING_SHA1 }}</code></small></p>

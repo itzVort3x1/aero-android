@@ -10,6 +10,13 @@ import com.aero.travel.domain.auth.AuthRepository
 import com.aero.travel.domain.auth.AuthResult
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.AuthSignInRequest
+import com.aero.travel.domain.auth.PassportTripSummary
+import com.aero.travel.domain.media.AvatarImageLoader
+import com.aero.travel.domain.preferences.AeroToggleKey
+import com.aero.travel.domain.preferences.FixedOfflineCacheStatsProvider
+import com.aero.travel.domain.preferences.InMemoryUserPreferencesRepository
+import com.aero.travel.domain.preferences.TravelCurrency
+import com.aero.travel.domain.preferences.TravelUnits
 import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.theme.AeroThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -60,6 +67,7 @@ class AuthViewModelTest {
         private val _sessionExpiredEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
         override val sessionExpiredEvents: SharedFlow<String> = _sessionExpiredEvents
         var signOutCount = 0
+        var lastGoogleRequest: AuthSignInRequest.GoogleIdToken? = null
 
         override suspend fun restoreSession(): AuthSession? {
             _session.value = restoredSession
@@ -69,6 +77,9 @@ class AuthViewModelTest {
         override suspend fun signIn(request: AuthSignInRequest): AuthResult {
             if (request is AuthSignInRequest.GoogleIdToken && exchangeDelayMs > 0L) {
                 delay(exchangeDelayMs)
+            }
+            if (request is AuthSignInRequest.GoogleIdToken) {
+                lastGoogleRequest = request
             }
             if (request is AuthSignInRequest.GuestDemo) {
                 return AuthResult.Success(
@@ -86,6 +97,9 @@ class AuthViewModelTest {
         }
 
         override suspend fun verifyAuthenticatedTrips(): Result<Int> = tripsResult
+
+        override suspend fun fetchPassportTripSummary(): Result<PassportTripSummary> =
+            tripsResult.map { count -> PassportTripSummary(tripCount = count, cityCount = count * 2) }
 
         override suspend fun handleUnauthorized() {
             _session.value = null
@@ -227,7 +241,7 @@ class AuthViewModelTest {
         runCurrent()
         viewModel.onExploreKyotoDemo()
         runCurrent()
-        assertEquals(AeroRoute.KyotoDemoPreview, viewModel.uiState.value.route)
+        assertEquals(AeroRoute.KyotoDemoPreview(), viewModel.uiState.value.route)
 
         viewModel.onReturnToLogin()
         runCurrent()
@@ -246,6 +260,83 @@ class AuthViewModelTest {
 
         viewModel.onToggleTheme(currentlyDark = false)
         assertEquals(AeroThemeMode.DARK, viewModel.uiState.value.themeMode)
+    }
+
+    @Test
+    fun profilePreferencesAndTripsPreviewNavigation_updateAndPreserveSession() = runTest(testDispatcher) {
+        val prefsRepo = InMemoryUserPreferencesRepository()
+        val authRepo = FakeAuthRepository(restoredSession = SAMPLE_SESSION, tripsResult = Result.success(3))
+        val viewModel = AuthViewModel(
+            authRepository = authRepo,
+            googleIdTokenClient = FakeGoogleClient(),
+            userPreferencesRepository = prefsRepo,
+            offlineCacheStatsProvider = FixedOfflineCacheStatsProvider("48.2 MB")
+        )
+
+        runCurrent()
+        assertEquals("48.2 MB", viewModel.uiState.value.passportStats.cachedMbLabel)
+
+        viewModel.onTogglePreference(AeroToggleKey.STRIP_EXIF_GPS, false)
+        viewModel.onTogglePreference(AeroToggleKey.BIOMETRIC_QR_LOCK, true)
+        viewModel.onSelectThemeMode(AeroThemeMode.DARK)
+        viewModel.onCycleUnits()
+        viewModel.onCycleCurrency()
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.preferences.stripExifGpsOnShares)
+        assertTrue(viewModel.uiState.value.preferences.biometricQrPassLock)
+        assertEquals(AeroThemeMode.DARK, viewModel.uiState.value.themeMode)
+        assertEquals(TravelUnits.MILES, viewModel.uiState.value.preferences.units)
+        assertEquals(TravelCurrency.JPY, viewModel.uiState.value.preferences.currency)
+
+        viewModel.onVerifyProtectedApi()
+        runCurrent()
+        assertEquals(3, viewModel.uiState.value.passportStats.tripCount)
+        assertEquals(6, viewModel.uiState.value.passportStats.cityCount)
+
+        viewModel.onNavigateBackToTrips()
+        assertEquals(AeroRoute.KyotoDemoPreview(SAMPLE_SESSION), viewModel.uiState.value.route)
+
+        viewModel.onBackFromKyotoPreview()
+        assertEquals(AeroRoute.Profile(SAMPLE_SESSION), viewModel.uiState.value.route)
+        assertEquals(0, authRepo.signOutCount)
+    }
+
+    @Test
+    fun googleSignIn_passesAvatarFallbackAndClearsAvatarCacheOnSignOut() = runTest(testDispatcher) {
+        val repo = FakeAuthRepository()
+        val googleClient = object : GoogleIdTokenClient {
+            override suspend fun requestGoogleIdToken(activityContext: Context): GoogleCredentialResult =
+                GoogleCredentialResult.Success(
+                    idToken = "id-token-1",
+                    profilePictureUrl = "https://lh3.googleusercontent.com/a/user-photo=s96-c"
+                )
+        }
+        var clearCacheCount = 0
+        val avatarLoader = object : AvatarImageLoader {
+            override suspend fun loadAvatar(url: String) = null
+            override suspend fun clearCache() {
+                clearCacheCount++
+            }
+        }
+        val viewModel = AuthViewModel(
+            authRepository = repo,
+            googleIdTokenClient = googleClient,
+            avatarImageLoader = avatarLoader
+        )
+
+        runCurrent()
+        viewModel.onContinueWithGoogle(dummyContext)
+        runCurrent()
+
+        assertEquals(
+            "https://lh3.googleusercontent.com/a/user-photo=s96-c",
+            repo.lastGoogleRequest?.fallbackAvatarUrl
+        )
+
+        viewModel.onReturnToLogin()
+        runCurrent()
+        assertEquals(1, clearCacheCount)
     }
 
     companion object {

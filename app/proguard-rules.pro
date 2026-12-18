@@ -1,6 +1,7 @@
-# Keep kotlinx.serialization serializers and Retrofit service interfaces intact in R8 release builds
+# Keep kotlinx.serialization models, companion serializers, and Retrofit APIs intact in R8 release builds
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod
 -keep,includedescriptorclasses class com.aero.travel.data.**$$serializer { *; }
+-keep @kotlinx.serialization.Serializable class com.aero.travel.data.** { *; }
 -keepclassmembers class com.aero.travel.data.** {
     *** Companion;
 }

@@ -1,227 +1,250 @@
 package com.aero.travel.ui.profile
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.CloudDone
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.aero.travel.BuildConfig
+import com.aero.travel.domain.auth.AeroUser
+import com.aero.travel.domain.auth.AuthProvider
 import com.aero.travel.domain.auth.AuthSession
+import com.aero.travel.domain.preferences.AeroToggleKey
+import com.aero.travel.domain.preferences.PassportStats
+import com.aero.travel.domain.preferences.TravelPreferences
+import com.aero.travel.ui.components.AeroCompactPreferencePill
+import com.aero.travel.ui.components.AeroDestructiveOutlinedButton
 import com.aero.travel.ui.components.AeroGlassCard
-import com.aero.travel.ui.components.AeroGradientButton
-import com.aero.travel.ui.components.AeroKeyValueRow
+import com.aero.travel.ui.components.AeroNavigationHeader
+import com.aero.travel.ui.components.AeroPassportHeroCard
 import com.aero.travel.ui.components.AeroScreenShell
-import com.aero.travel.ui.components.AeroSecondaryButton
-import com.aero.travel.ui.components.AeroSectionHeader
-import com.aero.travel.ui.components.AeroStatusTopBar
-import com.aero.travel.ui.components.AeroTelemetryTag
+import com.aero.travel.ui.components.AeroSegmentedSelector
+import com.aero.travel.ui.components.AeroSettingSectionCard
+import com.aero.travel.ui.components.AeroStatusPill
+import com.aero.travel.ui.components.AeroTogglePreferenceRow
 import com.aero.travel.ui.theme.AeroTheme
+import com.aero.travel.ui.theme.AeroThemeMode
 
 /**
- * Authenticated Traveler Profile page showing the user's name, email, and live backend JWT verification.
+ * 8. Traveler Passport & Settings screen rendered from reusable AERO components and data descriptors.
  */
 @Composable
 fun ProfileScreen(
     session: AuthSession,
+    preferences: TravelPreferences,
+    passportStats: PassportStats,
     isVerifyingApi: Boolean,
     apiVerificationStatus: String?,
     apiVerificationSucceeded: Boolean?,
+    onNavigateBackToTrips: () -> Unit,
     onVerifyProtectedApi: () -> Unit,
+    onDismissApiStatus: () -> Unit,
+    onTogglePreference: (AeroToggleKey, Boolean) -> Unit,
+    onSelectThemeMode: (AeroThemeMode) -> Unit,
+    onCycleUnits: () -> Unit,
+    onCycleCurrency: () -> Unit,
     onSignOut: () -> Unit,
-    onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = AeroTheme.colors
-    val initial = session.user.displayName.trim().take(1).ifBlank { "A" }.uppercase()
-    val backendHost = BuildConfig.AERO_API_BASE_URL
-        .removePrefix("https://")
-        .removePrefix("http://")
-        .trimEnd('/')
+    val model = buildProfileUiModel(
+        session = session,
+        preferences = preferences,
+        passportStats = passportStats,
+        isSyncing = isVerifyingApi,
+        syncSucceeded = apiVerificationSucceeded,
+        syncBannerMessage = apiVerificationStatus
+    )
+    val syncColor = when {
+        model.isSyncing -> palette.accent
+        model.syncSucceeded == false -> palette.error
+        else -> palette.success
+    }
 
     AeroScreenShell(
         modifier = modifier.testTag("profile_screen"),
         bottomBar = {
-            AeroGradientButton(
-                onClick = onVerifyProtectedApi,
-                isLoading = isVerifyingApi,
-                loadingLabel = "Checking GET /api/trips...",
-                modifier = Modifier.testTag("verify_api_button")
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CloudDone,
-                    contentDescription = null,
-                    tint = palette.ctaText,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Verify Backend API (GET /api/trips)",
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                    color = palette.ctaText
-                )
-            }
-
-            AeroSecondaryButton(
+            AeroDestructiveOutlinedButton(
+                label = "Sign Out of AERO",
                 onClick = onSignOut,
-                enabled = !isVerifyingApi,
+                enabled = !model.isSyncing,
                 modifier = Modifier.testTag("sign_out_button")
-            ) {
-                Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Sign Out",
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                    color = palette.primaryText
-                )
-            }
+            )
         }
     ) {
-        AeroStatusTopBar(
-            statusLabel = "SIGNED IN • JWT ACTIVE",
-            statusColor = palette.success,
-            onToggleTheme = onToggleTheme
-        )
-
-        AeroSectionHeader(
-            eyebrow = "AERO PASSPORT • PROFILE",
-            title = "Traveler Profile"
-        )
-
-        // Prominent identity card displaying user name and email from aero-backend
-        AeroGlassCard(shape = AeroTheme.shapes.hero) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Surface(
-                    modifier = Modifier.size(60.dp),
-                    shape = CircleShape,
-                    color = palette.glow,
-                    border = BorderStroke(1.5.dp, palette.accent.copy(alpha = 0.55f))
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = initial,
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = palette.accent
-                        )
-                    }
-                }
-
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = session.user.displayName,
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontSize = 19.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = palette.primaryText
-                    )
-                    Text(
-                        text = session.user.email,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.mutedText
-                    )
-                    AeroTelemetryTag(
-                        text = "✓ VERIFIED VIA GOOGLE",
-                        containerColor = palette.success.copy(alpha = 0.14f),
-                        contentColor = palette.success
-                    )
-                }
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center
+        ) {
+            AeroStatusPill(
+                label = "SYNCED • OFFLINE READY",
+                indicatorColor = palette.success
+            )
         }
 
-        AeroGlassCard(shape = AeroTheme.shapes.cardLarge) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.CheckCircle,
-                        contentDescription = null,
-                        tint = palette.success,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Text(
-                        text = "Auth Session Details",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.primaryText
-                    )
-                }
+        AeroNavigationHeader(
+            backLabel = "← Trips",
+            eyebrow = "TRAVELER PASSPORT",
+            title = "Profile & Settings",
+            statusLabel = model.syncLabel,
+            statusColor = syncColor,
+            onBackClick = onNavigateBackToTrips,
+            onStatusClick = onVerifyProtectedApi,
+            backTestTag = "back_to_trips_button",
+            statusTestTag = "verify_api_button"
+        )
 
-                HorizontalDivider(color = palette.border)
+        AeroPassportHeroCard(
+            avatarInitial = model.avatarInitial,
+            avatarUrl = model.avatarUrl,
+            displayName = model.displayName,
+            email = model.email,
+            providerBadge = model.providerBadge,
+            metrics = model.metrics,
+            modifier = Modifier.testTag("passport_hero_card")
+        )
 
-                AeroKeyValueRow(label = "USER ID", value = session.user.id.take(18) + "…")
-                AeroKeyValueRow(label = "PROVIDER", value = session.provider.displayLabel)
-                AeroKeyValueRow(label = "BACKEND", value = backendHost)
-                AeroKeyValueRow(
-                    label = "TOKEN STORE",
-                    value = if (!session.accessToken.isNullOrBlank()) {
-                        "AES-GCM Encrypted JWT"
-                    } else {
-                        "Not issued"
-                    }
-                )
-            }
-        }
-
-        if (apiVerificationStatus != null) {
-            val statusColor = when (apiVerificationSucceeded) {
+        if (model.syncBannerMessage != null) {
+            val statusColor = when (model.syncSucceeded) {
                 true -> palette.success
                 false -> palette.error
                 null -> palette.mutedText
             }
             AeroGlassCard(
-                modifier = Modifier.testTag("api_verification_banner"),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("api_verification_banner"),
                 shape = AeroTheme.shapes.card,
-                borderColor = statusColor.copy(alpha = 0.6f)
+                borderColor = statusColor.copy(alpha = 0.60f),
+                onClick = onDismissApiStatus
             ) {
                 Text(
-                    text = apiVerificationStatus,
+                    text = model.syncBannerMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = statusColor,
-                    modifier = Modifier.padding(16.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                 )
             }
         }
+
+        AeroSettingSectionCard(
+            title = "Privacy & Share Guard",
+            trailingLabel = model.privacyBadge,
+            trailingColor = if (model.isDefaultSafe) palette.accent else palette.warning
+        ) {
+            ProfileConfigCatalog.privacyGuardToggles.forEach { toggle ->
+                AeroTogglePreferenceRow(
+                    title = toggle.title,
+                    subtitle = toggle.subtitle,
+                    checked = model.preferences.isEnabled(toggle.key),
+                    onCheckedChange = { checked -> onTogglePreference(toggle.key, checked) },
+                    modifier = Modifier.testTag(toggle.testTag)
+                )
+            }
+        }
+
+        AeroSettingSectionCard(
+            title = "Offline & Preferences",
+            trailingLabel = model.cachedMbLabel,
+            trailingColor = palette.success
+        ) {
+            ProfileConfigCatalog.offlineToggles.forEach { toggle ->
+                AeroTogglePreferenceRow(
+                    title = toggle.title,
+                    subtitle = toggle.subtitle,
+                    checked = model.preferences.isEnabled(toggle.key),
+                    onCheckedChange = { checked -> onTogglePreference(toggle.key, checked) },
+                    modifier = Modifier.testTag(toggle.testTag)
+                )
+            }
+
+            AeroSegmentedSelector(
+                options = ProfileConfigCatalog.themeOptions,
+                selectedOption = model.preferences.themeMode,
+                labelFor = ProfileConfigCatalog::themeOptionLabel,
+                onSelect = onSelectThemeMode,
+                testTagFor = ProfileConfigCatalog::themeOptionTestTag,
+                modifier = Modifier.testTag("theme_segmented_selector")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                AeroCompactPreferencePill(
+                    label = model.preferences.units.pillLabel,
+                    onClick = onCycleUnits,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pref_units_pill")
+                )
+                AeroCompactPreferencePill(
+                    label = model.preferences.currency.pillLabel,
+                    onClick = onCycleCurrency,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pref_currency_pill")
+                )
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ProfileScreenDarkPreview() {
+    AeroTheme(themeMode = AeroThemeMode.DARK) {
+        ProfileScreen(
+            session = AuthSession(
+                user = AeroUser("u1", "Sarah Lin", "sarah.lin@gmail.com"),
+                provider = AuthProvider.GOOGLE,
+                accessToken = "jwt"
+            ),
+            preferences = TravelPreferences(),
+            passportStats = PassportStats(tripCount = 3, cityCount = 12, cachedMbLabel = "48.2 MB"),
+            isVerifyingApi = false,
+            apiVerificationStatus = null,
+            apiVerificationSucceeded = null,
+            onNavigateBackToTrips = {},
+            onVerifyProtectedApi = {},
+            onDismissApiStatus = {},
+            onTogglePreference = { _, _ -> },
+            onSelectThemeMode = {},
+            onCycleUnits = {},
+            onCycleCurrency = {},
+            onSignOut = {}
+        )
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ProfileScreenLightPreview() {
+    AeroTheme(themeMode = AeroThemeMode.LIGHT) {
+        ProfileScreen(
+            session = AuthSession(
+                user = AeroUser("u1", "Sarah Lin", "sarah.lin@gmail.com"),
+                provider = AuthProvider.GOOGLE,
+                accessToken = "jwt"
+            ),
+            preferences = TravelPreferences(),
+            passportStats = PassportStats(tripCount = 3, cityCount = 12, cachedMbLabel = "48.2 MB"),
+            isVerifyingApi = false,
+            apiVerificationStatus = null,
+            apiVerificationSucceeded = null,
+            onNavigateBackToTrips = {},
+            onVerifyProtectedApi = {},
+            onDismissApiStatus = {},
+            onTogglePreference = { _, _ -> },
+            onSelectThemeMode = {},
+            onCycleUnits = {},
+            onCycleCurrency = {},
+            onSignOut = {}
+        )
     }
 }

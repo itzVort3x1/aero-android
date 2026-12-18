@@ -84,6 +84,12 @@ object AeroNetworkFactory {
         .addInterceptor(AeroAuthTokenInterceptor(tokenProvider, onUnauthorized))
         .build()
 
+    fun createPublicMediaOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(15, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .build()
+
     fun createRetrofit(
         baseUrl: String,
         okHttpClient: OkHttpClient,

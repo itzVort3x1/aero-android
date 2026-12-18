@@ -13,6 +13,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
@@ -22,6 +23,7 @@ import com.aero.travel.ui.auth.AuthViewModel
 import com.aero.travel.ui.auth.KyotoDemoPreviewScreen
 import com.aero.travel.ui.auth.LoginScreen
 import com.aero.travel.ui.auth.SkeletonHandoffScreen
+import com.aero.travel.ui.components.LocalAeroAvatarLoader
 import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.profile.ProfileScreen
 import com.aero.travel.ui.theme.AeroTheme
@@ -38,7 +40,10 @@ class MainActivity : ComponentActivity() {
             val authViewModel: AuthViewModel = viewModel(
                 factory = AuthViewModel.provideFactory(
                     authRepository = appContainer.authRepository,
-                    googleIdTokenClient = appContainer.googleIdTokenClient
+                    googleIdTokenClient = appContainer.googleIdTokenClient,
+                    userPreferencesRepository = appContainer.userPreferencesRepository,
+                    offlineCacheStatsProvider = appContainer.offlineCacheStatsProvider,
+                    avatarImageLoader = appContainer.avatarImageLoader
                 )
             )
             val uiState by authViewModel.uiState.collectAsStateWithLifecycle()
@@ -57,11 +62,13 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = barStyle, navigationBarStyle = barStyle)
             }
 
-            AeroTheme(themeMode = uiState.themeMode) {
-                AeroAppRoot(
-                    authViewModel = authViewModel,
-                    isDark = isDark
-                )
+            CompositionLocalProvider(LocalAeroAvatarLoader provides appContainer.avatarImageLoader) {
+                AeroTheme(themeMode = uiState.themeMode) {
+                    AeroAppRoot(
+                        authViewModel = authViewModel,
+                        isDark = isDark
+                    )
+                }
             }
         }
     }
@@ -76,7 +83,12 @@ fun AeroAppRoot(
     val context = LocalContext.current
 
     BackHandler(enabled = uiState.route !is AeroRoute.Login) {
-        authViewModel.onReturnToLogin()
+        when (uiState.route) {
+            is AeroRoute.KyotoDemoPreview -> authViewModel.onBackFromKyotoPreview()
+            is AeroRoute.Profile -> authViewModel.onReturnToLogin()
+            AeroRoute.AuthHandoff -> authViewModel.onReturnToLogin()
+            AeroRoute.Login -> Unit
+        }
     }
 
     AnimatedContent(
@@ -100,17 +112,34 @@ fun AeroAppRoot(
 
             is AeroRoute.Profile -> ProfileScreen(
                 session = route.session,
+                preferences = uiState.preferences,
+                passportStats = uiState.passportStats,
                 isVerifyingApi = uiState.isVerifyingApi,
                 apiVerificationStatus = uiState.apiVerificationStatus,
                 apiVerificationSucceeded = uiState.apiVerificationSucceeded,
+                onNavigateBackToTrips = authViewModel::onNavigateBackToTrips,
                 onVerifyProtectedApi = authViewModel::onVerifyProtectedApi,
-                onSignOut = authViewModel::onReturnToLogin,
-                onToggleTheme = { authViewModel.onToggleTheme(isDark) }
+                onDismissApiStatus = authViewModel::onDismissApiStatus,
+                onTogglePreference = authViewModel::onTogglePreference,
+                onSelectThemeMode = authViewModel::onSelectThemeMode,
+                onCycleUnits = authViewModel::onCycleUnits,
+                onCycleCurrency = authViewModel::onCycleCurrency,
+                onSignOut = authViewModel::onReturnToLogin
             )
 
-            AeroRoute.KyotoDemoPreview -> KyotoDemoPreviewScreen(
-                onBackToLogin = authViewModel::onReturnToLogin,
-                onToggleTheme = { authViewModel.onToggleTheme(isDark) }
+            is AeroRoute.KyotoDemoPreview -> KyotoDemoPreviewScreen(
+                onBack = authViewModel::onBackFromKyotoPreview,
+                onToggleTheme = { authViewModel.onToggleTheme(isDark) },
+                backButtonLabel = if (route.returnToProfileSession != null) {
+                    "Back to Profile"
+                } else {
+                    "Back to Sign In"
+                },
+                statusLabel = if (route.returnToProfileSession != null) {
+                    "SAMPLE ROUTE • KYOTO"
+                } else {
+                    "GUEST DEMO • READ-ONLY"
+                }
             )
         }
     }

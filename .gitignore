@@ -12,3 +12,6 @@
 *.aab
 *.ap_
 *.dex
+*.jks
+*.keystore
+secrets.properties

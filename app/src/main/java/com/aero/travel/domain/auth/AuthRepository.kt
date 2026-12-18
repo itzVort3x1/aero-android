@@ -20,6 +20,8 @@ interface AuthRepository {
     suspend fun restoreSession(): AuthSession?
     suspend fun signIn(request: AuthSignInRequest): AuthResult
     suspend fun verifyAuthenticatedTrips(): Result<Int>
+    suspend fun fetchPassportTripSummary(): Result<PassportTripSummary> =
+        verifyAuthenticatedTrips().map { count -> PassportTripSummary(tripCount = count, cityCount = 0) }
     suspend fun handleUnauthorized()
     suspend fun signOut()
 }

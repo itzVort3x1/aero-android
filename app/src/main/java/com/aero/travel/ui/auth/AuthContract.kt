@@ -5,6 +5,8 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.aero.travel.domain.preferences.PassportStats
+import com.aero.travel.domain.preferences.TravelPreferences
 import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.theme.AeroThemeMode
 
@@ -48,6 +50,8 @@ val DefaultAeroLoginPillars = listOf(
 data class AuthUiState(
     val route: AeroRoute = AeroRoute.Login,
     val themeMode: AeroThemeMode = AeroThemeMode.SYSTEM,
+    val preferences: TravelPreferences = TravelPreferences(),
+    val passportStats: PassportStats = PassportStats(),
     val isSubmittingGoogle: Boolean = false,
     val errorMessage: String? = null,
     val isVerifyingApi: Boolean = false,

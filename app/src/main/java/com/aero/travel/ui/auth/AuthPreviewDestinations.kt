@@ -89,9 +89,11 @@ fun SkeletonHandoffScreen(
  */
 @Composable
 fun KyotoDemoPreviewScreen(
-    onBackToLogin: () -> Unit,
+    onBack: () -> Unit,
     onToggleTheme: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    backButtonLabel: String = "Back to Sign In",
+    statusLabel: String = "GUEST DEMO • READ-ONLY"
 ) {
     val palette = AeroTheme.colors
 
@@ -99,7 +101,7 @@ fun KyotoDemoPreviewScreen(
         modifier = modifier.testTag("kyoto_demo_preview"),
         bottomBar = {
             AeroSecondaryButton(
-                onClick = onBackToLogin,
+                onClick = onBack,
                 modifier = Modifier.testTag("back_to_login_button")
             ) {
                 Icon(
@@ -110,7 +112,7 @@ fun KyotoDemoPreviewScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = "Back to Sign In",
+                    text = backButtonLabel,
                     style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
                     color = palette.primaryText
                 )
@@ -118,7 +120,7 @@ fun KyotoDemoPreviewScreen(
         }
     ) {
         AeroStatusTopBar(
-            statusLabel = "GUEST DEMO • READ-ONLY",
+            statusLabel = statusLabel,
             statusColor = palette.accent,
             onToggleTheme = onToggleTheme
         )

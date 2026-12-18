@@ -19,7 +19,10 @@ import java.security.MessageDigest
 import java.util.UUID
 
 sealed interface GoogleCredentialResult {
-    data class Success(val idToken: String) : GoogleCredentialResult
+    data class Success(
+        val idToken: String,
+        val profilePictureUrl: String? = null
+    ) : GoogleCredentialResult
     data class Cancelled(val reason: String? = null) : GoogleCredentialResult
     data class Error(val message: String) : GoogleCredentialResult
 }
@@ -66,7 +69,13 @@ class CredentialManagerGoogleIdTokenClient(
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
             ) {
                 val googleCredential = GoogleIdTokenCredential.createFrom(credential.data)
-                GoogleCredentialResult.Success(googleCredential.idToken)
+                val sanitizedAvatar = JwtExpiryDecoder.sanitizeHttpsAvatarUrl(
+                    googleCredential.profilePictureUri?.toString()
+                ) ?: JwtExpiryDecoder.decodePictureUrl(googleCredential.idToken)
+                GoogleCredentialResult.Success(
+                    idToken = googleCredential.idToken,
+                    profilePictureUrl = sanitizedAvatar
+                )
             } else {
                 GoogleCredentialResult.Error("Unexpected credential type returned by Google.")
             }

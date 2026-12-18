@@ -228,10 +228,73 @@ class RemoteAuthRepositoryTest {
         assertNull(sessionStore.loadSession())
     }
 
-    private fun buildUnsignedJwt(expSeconds: Long): String {
+    @Test
+    fun googleSignIn_resolvesHttpsAvatarUrlFromBackendFallbackOrGoogleClaims() = runTest {
+        val futureExpSec = (System.currentTimeMillis() / 1000L) + 3600L
+        val aeroJwt = buildUnsignedJwt(futureExpSec)
+        val googleIdWithPicture = buildUnsignedJwt(
+            expSeconds = futureExpSec,
+            picture = "https://lh3.googleusercontent.com/a/token-claim=s96-c"
+        )
+
+        // 1) Backend returns avatarUrl -> backend value wins
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "accessToken": "$aeroJwt",
+                  "userId": "u-1",
+                  "email": "sarah.lin@gmail.com",
+                  "displayName": "Sarah Lin",
+                  "avatarUrl": "https://lh3.googleusercontent.com/a/backend-avatar=s96-c"
+                }
+                """.trimIndent()
+            )
+        )
+        val backendRes = repository.signIn(
+            AuthSignInRequest.GoogleIdToken(
+                idToken = googleIdWithPicture,
+                fallbackAvatarUrl = "https://lh3.googleusercontent.com/a/cred-avatar=s96-c"
+            )
+        ) as AuthResult.Success
+        assertEquals(
+            "https://lh3.googleusercontent.com/a/backend-avatar=s96-c",
+            backendRes.session.user.avatarUrl
+        )
+
+        // 2) Backend omits avatarUrl (or sends insecure http://) -> Credential Manager URI / Google JWT picture used
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "accessToken": "$aeroJwt",
+                  "userId": "u-1",
+                  "email": "sarah.lin@gmail.com",
+                  "displayName": "Sarah Lin",
+                  "avatarUrl": "http://insecure.example.com/photo.png"
+                }
+                """.trimIndent()
+            )
+        )
+        val claimRes = repository.signIn(
+            AuthSignInRequest.GoogleIdToken(
+                idToken = googleIdWithPicture,
+                fallbackAvatarUrl = "http://also-insecure.example.com/photo.png"
+            )
+        ) as AuthResult.Success
+        assertEquals(
+            "https://lh3.googleusercontent.com/a/token-claim=s96-c",
+            claimRes.session.user.avatarUrl
+        )
+    }
+
+    private fun buildUnsignedJwt(expSeconds: Long, picture: String? = null): String {
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val header = encoder.encodeToString("""{"alg":"HS256","typ":"JWT"}""".toByteArray())
-        val payload = encoder.encodeToString("""{"sub":"user-1","exp":$expSeconds}""".toByteArray())
+        val pictureField = if (picture != null) ""","picture":"$picture"""" else ""
+        val payload = encoder.encodeToString(
+            """{"sub":"user-1","exp":$expSeconds$pictureField}""".toByteArray()
+        )
         return "$header.$payload.sig"
     }
 }

@@ -195,9 +195,10 @@ class LoginScreenTest {
                 .isNotEmpty()
         }
 
-        composeRule.onNodeWithText("Traveler Profile").assertIsDisplayed()
+        composeRule.onNodeWithText("Profile & Settings").assertIsDisplayed()
         composeRule.onNodeWithText("Sarah Chen").assertIsDisplayed()
         composeRule.onNodeWithText("sarah.chen@aero.app").assertIsDisplayed()
+        composeRule.onNodeWithText("Privacy & Share Guard").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("verify_api_button").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) {

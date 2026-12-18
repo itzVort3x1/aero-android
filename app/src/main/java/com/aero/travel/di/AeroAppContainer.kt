@@ -10,10 +10,16 @@ import com.aero.travel.data.auth.GuestDemoAuthStrategy
 import com.aero.travel.data.auth.RemoteAuthRepository
 import com.aero.travel.data.auth.RemoteDevAuthStrategy
 import com.aero.travel.data.auth.RemoteGoogleAuthStrategy
+import com.aero.travel.data.media.NetworkAvatarImageLoader
 import com.aero.travel.data.network.AeroNetworkFactory
 import com.aero.travel.data.network.ApiErrorParser
+import com.aero.travel.data.preferences.AndroidOfflineCacheStatsProvider
+import com.aero.travel.data.preferences.SharedPreferencesUserPreferencesRepository
 import com.aero.travel.domain.auth.AuthRepository
 import com.aero.travel.domain.auth.SessionStore
+import com.aero.travel.domain.media.AvatarImageLoader
+import com.aero.travel.domain.preferences.OfflineCacheStatsProvider
+import com.aero.travel.domain.preferences.UserPreferencesRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -25,6 +31,9 @@ import kotlinx.coroutines.launch
 interface AeroAppContainer {
     val authRepository: AuthRepository
     val googleIdTokenClient: GoogleIdTokenClient
+    val avatarImageLoader: AvatarImageLoader
+    val userPreferencesRepository: UserPreferencesRepository
+    val offlineCacheStatsProvider: OfflineCacheStatsProvider
     val backendBaseUrl: String
 }
 
@@ -75,6 +84,25 @@ class DefaultAeroAppContainer(
             applicationContext = applicationContext,
             webClientId = BuildConfig.GOOGLE_WEB_CLIENT_ID
         )
+    }
+
+    private val publicMediaOkHttpClient by lazy {
+        AeroNetworkFactory.createPublicMediaOkHttpClient()
+    }
+
+    override val avatarImageLoader: AvatarImageLoader by lazy {
+        NetworkAvatarImageLoader(
+            context = applicationContext,
+            okHttpClient = publicMediaOkHttpClient
+        )
+    }
+
+    override val userPreferencesRepository: UserPreferencesRepository by lazy {
+        SharedPreferencesUserPreferencesRepository(context = applicationContext)
+    }
+
+    override val offlineCacheStatsProvider: OfflineCacheStatsProvider by lazy {
+        AndroidOfflineCacheStatsProvider(context = applicationContext)
     }
 
     override val authRepository: AuthRepository by lazy {
