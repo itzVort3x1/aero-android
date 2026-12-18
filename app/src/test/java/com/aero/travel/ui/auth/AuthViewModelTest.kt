@@ -1,0 +1,264 @@
+package com.aero.travel.ui.auth
+
+import android.content.Context
+import android.content.ContextWrapper
+import com.aero.travel.data.auth.GoogleCredentialResult
+import com.aero.travel.data.auth.GoogleIdTokenClient
+import com.aero.travel.domain.auth.AeroUser
+import com.aero.travel.domain.auth.AuthProvider
+import com.aero.travel.domain.auth.AuthRepository
+import com.aero.travel.domain.auth.AuthResult
+import com.aero.travel.domain.auth.AuthSession
+import com.aero.travel.domain.auth.AuthSignInRequest
+import com.aero.travel.ui.navigation.AeroRoute
+import com.aero.travel.ui.theme.AeroThemeMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class AuthViewModelTest {
+
+    private val testDispatcher = StandardTestDispatcher()
+    private val dummyContext: Context = ContextWrapper(null)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    private class FakeAuthRepository(
+        private val restoredSession: AuthSession? = null,
+        private val exchangeDelayMs: Long = 0L,
+        private val signInResult: AuthResult = AuthResult.Success(SAMPLE_SESSION),
+        private val tripsResult: Result<Int> = Result.success(2)
+    ) : AuthRepository {
+        private val _session = MutableStateFlow<AuthSession?>(null)
+        override val session: StateFlow<AuthSession?> = _session
+        private val _sessionExpiredEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        override val sessionExpiredEvents: SharedFlow<String> = _sessionExpiredEvents
+        var signOutCount = 0
+
+        override suspend fun restoreSession(): AuthSession? {
+            _session.value = restoredSession
+            return restoredSession
+        }
+
+        override suspend fun signIn(request: AuthSignInRequest): AuthResult {
+            if (request is AuthSignInRequest.GoogleIdToken && exchangeDelayMs > 0L) {
+                delay(exchangeDelayMs)
+            }
+            if (request is AuthSignInRequest.GuestDemo) {
+                return AuthResult.Success(
+                    AuthSession(
+                        user = AeroUser("guest", "Kyoto Explorer", "demo@aero.app"),
+                        provider = AuthProvider.GUEST_DEMO,
+                        isGuestDemo = true
+                    )
+                )
+            }
+            if (signInResult is AuthResult.Success) {
+                _session.value = signInResult.session
+            }
+            return signInResult
+        }
+
+        override suspend fun verifyAuthenticatedTrips(): Result<Int> = tripsResult
+
+        override suspend fun handleUnauthorized() {
+            _session.value = null
+            _sessionExpiredEvents.tryEmit("Session expired.")
+        }
+
+        override suspend fun signOut() {
+            signOutCount++
+            _session.value = null
+        }
+    }
+
+    private class FakeGoogleClient(
+        private val result: GoogleCredentialResult = GoogleCredentialResult.Success("google-token-123")
+    ) : GoogleIdTokenClient {
+        var clearCount = 0
+
+        override suspend fun requestGoogleIdToken(activityContext: Context): GoogleCredentialResult = result
+
+        override suspend fun clearCredentialState() {
+            clearCount++
+        }
+    }
+
+    @Test
+    fun init_restoresPersistedSessionStraightToProfile() = runTest(testDispatcher) {
+        val viewModel = AuthViewModel(
+            authRepository = FakeAuthRepository(restoredSession = SAMPLE_SESSION),
+            googleIdTokenClient = FakeGoogleClient()
+        )
+
+        runCurrent()
+        assertEquals(AeroRoute.Profile(SAMPLE_SESSION), viewModel.uiState.value.route)
+        assertEquals(AeroThemeMode.SYSTEM, viewModel.uiState.value.themeMode)
+    }
+
+    @Test
+    fun sessionExpiredEvent_routesBackToLoginWithMessage() = runTest(testDispatcher) {
+        val repo = FakeAuthRepository(restoredSession = SAMPLE_SESSION)
+        val viewModel = AuthViewModel(repo, FakeGoogleClient())
+
+        runCurrent()
+        assertEquals(AeroRoute.Profile(SAMPLE_SESSION), viewModel.uiState.value.route)
+
+        repo.handleUnauthorized()
+        runCurrent()
+
+        assertEquals(AeroRoute.Login, viewModel.uiState.value.route)
+        assertEquals("Session expired.", viewModel.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun continueWithGoogle_showsHandoffDuringBackendExchangeThenOpensProfile() = runTest(testDispatcher) {
+        val viewModel = AuthViewModel(
+            authRepository = FakeAuthRepository(exchangeDelayMs = 400L),
+            googleIdTokenClient = FakeGoogleClient()
+        )
+
+        runCurrent()
+        viewModel.onContinueWithGoogle(dummyContext)
+        runCurrent()
+
+        assertEquals(AeroRoute.AuthHandoff, viewModel.uiState.value.route)
+        assertTrue(viewModel.uiState.value.isSubmittingGoogle)
+
+        // Duplicate tap ignored while submitting
+        viewModel.onContinueWithGoogle(dummyContext)
+        advanceTimeBy(399L)
+        runCurrent()
+        assertEquals(AeroRoute.AuthHandoff, viewModel.uiState.value.route)
+
+        advanceTimeBy(1L)
+        runCurrent()
+        assertFalse(viewModel.uiState.value.isSubmittingGoogle)
+        assertEquals(AeroRoute.Profile(SAMPLE_SESSION), viewModel.uiState.value.route)
+    }
+
+    @Test
+    fun continueWithGoogle_surfacesDiagnosticReasonWhenCancelledOrAborted() = runTest(testDispatcher) {
+        val viewModel = AuthViewModel(
+            authRepository = FakeAuthRepository(),
+            googleIdTokenClient = FakeGoogleClient(
+                GoogleCredentialResult.Cancelled("Google sign-in didn't complete.")
+            )
+        )
+
+        runCurrent()
+        viewModel.onContinueWithGoogle(dummyContext)
+        runCurrent()
+
+        assertEquals(AeroRoute.Login, viewModel.uiState.value.route)
+        assertFalse(viewModel.uiState.value.isSubmittingGoogle)
+        assertEquals("Google sign-in didn't complete.", viewModel.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun continueWithGoogle_surfacesBackendErrorsAndDismisses() = runTest(testDispatcher) {
+        val viewModel = AuthViewModel(
+            authRepository = FakeAuthRepository(signInResult = AuthResult.Failure("Backend offline")),
+            googleIdTokenClient = FakeGoogleClient()
+        )
+
+        runCurrent()
+        viewModel.onContinueWithGoogle(dummyContext)
+        runCurrent()
+
+        assertEquals(AeroRoute.Login, viewModel.uiState.value.route)
+        assertEquals("Backend offline", viewModel.uiState.value.errorMessage)
+
+        viewModel.onDismissError()
+        assertNull(viewModel.uiState.value.errorMessage)
+    }
+
+    @Test
+    fun verifyProtectedApi_updatesVerificationStatusBanner() = runTest(testDispatcher) {
+        val viewModel = AuthViewModel(
+            authRepository = FakeAuthRepository(
+                restoredSession = SAMPLE_SESSION,
+                tripsResult = Result.success(3)
+            ),
+            googleIdTokenClient = FakeGoogleClient()
+        )
+
+        runCurrent()
+        viewModel.onVerifyProtectedApi()
+        runCurrent()
+
+        assertFalse(viewModel.uiState.value.isVerifyingApi)
+        assertEquals(true, viewModel.uiState.value.apiVerificationSucceeded)
+        assertEquals("GET /api/trips 200 OK • 3 trip(s) returned", viewModel.uiState.value.apiVerificationStatus)
+    }
+
+    @Test
+    fun exploreKyotoDemoAndSignOut_clearsSessionAndCredentialState() = runTest(testDispatcher) {
+        val repo = FakeAuthRepository()
+        val googleClient = FakeGoogleClient()
+        val viewModel = AuthViewModel(repo, googleClient)
+
+        runCurrent()
+        viewModel.onExploreKyotoDemo()
+        runCurrent()
+        assertEquals(AeroRoute.KyotoDemoPreview, viewModel.uiState.value.route)
+
+        viewModel.onReturnToLogin()
+        runCurrent()
+        assertEquals(AeroRoute.Login, viewModel.uiState.value.route)
+        assertEquals(1, repo.signOutCount)
+        assertEquals(1, googleClient.clearCount)
+    }
+
+    @Test
+    fun toggleTheme_switchesBetweenLightAndDark() = runTest(testDispatcher) {
+        val viewModel = AuthViewModel(FakeAuthRepository(), FakeGoogleClient())
+        runCurrent()
+
+        viewModel.onToggleTheme(currentlyDark = true)
+        assertEquals(AeroThemeMode.LIGHT, viewModel.uiState.value.themeMode)
+
+        viewModel.onToggleTheme(currentlyDark = false)
+        assertEquals(AeroThemeMode.DARK, viewModel.uiState.value.themeMode)
+    }
+
+    companion object {
+        val SAMPLE_SESSION = AuthSession(
+            user = AeroUser(
+                id = "8f2b0d30-2c44-4fa9-9f7e-48a8e3828200",
+                displayName = "Sarah Chen",
+                email = "sarah.chen@aero.app"
+            ),
+            provider = AuthProvider.GOOGLE,
+            isGuestDemo = false,
+            accessToken = "jwt.sample.token",
+            expiresAtEpochMs = System.currentTimeMillis() + 600_000L
+        )
+    }
+}
