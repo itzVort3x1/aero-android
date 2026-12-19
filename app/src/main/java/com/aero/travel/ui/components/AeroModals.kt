@@ -52,6 +52,7 @@ fun AeroModalSheetScaffold(
     errorMessage: String? = null,
     onDismissError: () -> Unit = {},
     errorBannerTestTag: String? = null,
+    headerContent: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = AeroTheme.colors
@@ -71,16 +72,20 @@ fun AeroModalSheetScaffold(
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = eyebrow,
-                style = AeroTextStyles.telemetryMono,
-                color = eyebrowColor
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp),
-                color = palette.primaryText
-            )
+            if (headerContent != null) {
+                headerContent()
+            } else {
+                Text(
+                    text = eyebrow,
+                    style = AeroTextStyles.telemetryMono,
+                    color = eyebrowColor
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp),
+                    color = palette.primaryText
+                )
+            }
 
             if (errorMessage != null) {
                 AeroFeedbackBanner(

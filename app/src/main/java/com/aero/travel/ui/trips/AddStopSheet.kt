@@ -1,19 +1,32 @@
 package com.aero.travel.ui.trips
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -22,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aero.travel.domain.trips.AddStopInput
@@ -41,6 +55,7 @@ import com.aero.travel.ui.components.TripStopCategoryVisualSpec
 import com.aero.travel.ui.components.accentColor
 import com.aero.travel.ui.components.aeroOutlinedTextFieldColors
 import com.aero.travel.ui.components.visualSpec
+import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 
 /**
@@ -158,24 +173,90 @@ private fun buildValidatedGroupPoll(
 }
 
 /**
- * Scrollable sheet for creating or editing any itinerary stop category, with a universal Group Poll
- * toggle that works across Activity, Food, Hotel, and Transit stops.
+ * Scrollable sheet for adding a new itinerary stop or group poll (`+ Stop` / Vault Poll).
  */
 @Composable
 fun AddStopSheet(
     tripDestination: String,
     day: TripDay,
+    days: List<TripDay> = listOf(day),
     initialPollMode: Boolean = false,
     initialCategory: TripStopType = TripStopType.ACTIVITY,
-    editingStop: TripStop? = null,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
-    onSubmit: (AddStopInput) -> Unit
+    onSubmit: (targetDayId: String, targetDayDateIso: String, input: AddStopInput) -> Unit
+) {
+    var localError by remember { mutableStateOf<String?>(null) }
+    var headerEyebrow by remember { mutableStateOf("DAY ${day.dayNumber} • ${day.tripDate}") }
+    var headerAccent by remember { mutableStateOf(Color.Unspecified) }
+    var headerTitle by remember { mutableStateOf("Add Stop") }
+    val resolvedAccent = if (headerAccent == Color.Unspecified) AeroTheme.colors.accent else headerAccent
+
+    AeroModalSheetScaffold(
+        eyebrow = headerEyebrow,
+        eyebrowColor = resolvedAccent,
+        title = headerTitle,
+        isDismissLocked = isSubmitting,
+        onDismiss = onDismiss,
+        sheetTestTag = "add_stop_sheet",
+        errorMessage = localError,
+        onDismissError = { localError = null }
+    ) {
+        AddStopFormBody(
+            tripDestination = tripDestination,
+            day = day,
+            days = days,
+            initialPollMode = initialPollMode,
+            initialCategory = initialCategory,
+            editingStop = null,
+            isSubmitting = isSubmitting,
+            onError = { localError = it },
+            onHeaderStateChanged = { eyebrow, color, title ->
+                headerEyebrow = eyebrow
+                headerAccent = color
+                headerTitle = title
+            },
+            onDismiss = onDismiss,
+            onDeleteStop = null,
+            onSubmit = onSubmit
+        )
+    }
+}
+
+/**
+ * Reusable form body shared cleanly between standalone [AddStopSheet] and the inline Edit state
+ * of [StopDetailSheet] (`ui_2c_stop_edit_sheet`) so switching Detail <-> Edit never
+ * flickers or tears down the bottom sheet window.
+ */
+@Composable
+internal fun AddStopFormBody(
+    tripDestination: String,
+    day: TripDay,
+    days: List<TripDay>,
+    initialPollMode: Boolean,
+    initialCategory: TripStopType,
+    editingStop: TripStop?,
+    isSubmitting: Boolean,
+    onError: (String?) -> Unit,
+    onHeaderStateChanged: (eyebrow: String, accentColor: Color, title: String) -> Unit,
+    onDismiss: () -> Unit,
+    onDeleteStop: (() -> Unit)?,
+    onSubmit: (targetDayId: String, targetDayDateIso: String, input: AddStopInput) -> Unit
 ) {
     val fieldColors = aeroOutlinedTextFieldColors()
+    val palette = AeroTheme.colors
     val isEditMode = editingStop != null
     val stateKey = editingStop?.id ?: "new"
     val existingPoll = editingStop?.groupPoll
+    val sortedDays = remember(days, day) {
+        if (days.isNotEmpty()) days.sortedBy { it.dayNumber } else listOf(day)
+    }
+
+    var selectedDayIndex by remember(stateKey, day.id) {
+        val initialId = editingStop?.dayId ?: day.id
+        mutableIntStateOf(sortedDays.indexOfFirst { it.id == initialId }.coerceAtLeast(0))
+    }
+    val targetDay = sortedDays.getOrNull(selectedDayIndex) ?: day
 
     var selectedType by remember(stateKey, initialCategory) {
         mutableStateOf(editingStop?.stopType ?: initialCategory)
@@ -215,96 +296,99 @@ fun AddStopSheet(
     var optionALabel by remember(stateKey) { mutableStateOf(existingPoll?.options?.getOrNull(0)?.label.orEmpty()) }
     var optionBLabel by remember(stateKey) { mutableStateOf(existingPoll?.options?.getOrNull(1)?.label.orEmpty()) }
     var optionCLabel by remember(stateKey) { mutableStateOf(existingPoll?.options?.getOrNull(2)?.label.orEmpty()) }
-    var localError by remember(stateKey) { mutableStateOf<String?>(null) }
 
-    val eyebrowTag = if (enableGroupPoll) categorySpec.pollEyebrowTag else if (isEditMode) selectedType.displayLabel else day.tripDate
-    val sheetEyebrow = if (isEditMode) "EDIT • DAY ${day.dayNumber} • $eyebrowTag" else "DAY ${day.dayNumber} • $eyebrowTag"
+    val eyebrowTag = if (enableGroupPoll) categorySpec.pollEyebrowTag else if (isEditMode) "EDIT STOP" else day.tripDate
+    val sheetEyebrow = if (isEditMode) eyebrowTag else "DAY ${targetDay.dayNumber} • $eyebrowTag"
     val sheetTitle = when {
-        isEditMode && enableGroupPoll -> "Edit ${categorySpec.pollNoun} Poll"
-        isEditMode -> "Edit Stop"
+        isEditMode -> editingStop?.title ?: "Edit Stop"
         enableGroupPoll -> "Create ${categorySpec.pollNoun} Poll"
         else -> "Add Stop"
     }
+    val resolvedHeaderAccent = if (enableGroupPoll) categoryAccent else palette.accent
+    LaunchedEffect(sheetEyebrow, resolvedHeaderAccent, sheetTitle) {
+        onHeaderStateChanged(sheetEyebrow, resolvedHeaderAccent, sheetTitle)
+    }
+
     val submitLabel = when {
-        isEditMode && enableGroupPoll -> "Save ${categorySpec.pollNoun} Poll"
-        isEditMode -> "Update Stop"
+        isEditMode -> "Save Changes"
         enableGroupPoll -> "Launch ${categorySpec.pollNoun} Poll"
         else -> "Save Stop"
     }
 
-    AeroModalSheetScaffold(
-        eyebrow = sheetEyebrow,
-        eyebrowColor = if (enableGroupPoll) categoryAccent else AeroTheme.colors.accent,
-        title = sheetTitle,
-        isDismissLocked = isSubmitting,
-        onDismiss = onDismiss,
-        sheetTestTag = "add_stop_sheet",
-        errorMessage = localError,
-        onDismissError = { localError = null }
-    ) {
-        StopCategorySelectorRow(
-            selectedType = selectedType,
-            onSelectType = { type ->
-                selectedType = type
-                if (!timeEditedByUser) timeHhMm = type.visualSpec().defaultTimeHhMm
-                localError = null
-            }
-        )
-
-        GroupPollToggleCard(
-            categorySpec = categorySpec,
-            accentColor = categoryAccent,
-            checked = enableGroupPoll,
-            onCheckedChange = { enabled ->
-                enableGroupPoll = enabled
-                if (enabled && optionALabel.isBlank() && title.isNotBlank()) {
-                    optionALabel = title
-                }
-                if (!enabled && title.isBlank() && optionALabel.isNotBlank()) {
-                    title = optionALabel
-                }
-                localError = null
-            }
-        )
-
-        if (enableGroupPoll) {
-            GroupPollFieldsSection(
-                categorySpec = categorySpec,
-                question = pollQuestion,
-                optionA = optionALabel,
-                optionB = optionBLabel,
-                optionC = optionCLabel,
-                onQuestionChange = { pollQuestion = it; localError = null },
-                onOptionAChange = { optionALabel = it; localError = null },
-                onOptionBChange = { optionBLabel = it; localError = null },
-                onOptionCChange = { optionCLabel = it }
-            )
-        } else {
-            OutlinedTextField(
-                value = title,
-                onValueChange = { title = it; localError = null },
-                label = { Text("Stop Name") },
-                placeholder = { Text(categorySpec.stopTitlePlaceholder) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("add_stop_title_input")
-            )
+    StopCategorySelectorRow(
+        selectedType = selectedType,
+        onSelectType = { type ->
+            selectedType = type
+            if (!timeEditedByUser) timeHhMm = type.visualSpec().defaultTimeHhMm
+            onError(null)
         }
+    )
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            OutlinedTextField(
-                value = timeHhMm,
-                onValueChange = { timeHhMm = it; timeEditedByUser = true },
-                label = { Text("Time (HH:mm)") },
-                singleLine = true,
-                colors = fieldColors,
+    GroupPollToggleCard(
+        categorySpec = categorySpec,
+        accentColor = categoryAccent,
+        checked = enableGroupPoll,
+        onCheckedChange = { enabled ->
+            enableGroupPoll = enabled
+            if (enabled && optionALabel.isBlank() && title.isNotBlank()) {
+                optionALabel = title
+            }
+            if (!enabled && title.isBlank() && optionALabel.isNotBlank()) {
+                title = optionALabel
+            }
+            onError(null)
+        }
+    )
+
+    if (enableGroupPoll) {
+        GroupPollFieldsSection(
+            categorySpec = categorySpec,
+            question = pollQuestion,
+            optionA = optionALabel,
+            optionB = optionBLabel,
+            optionC = optionCLabel,
+            onQuestionChange = { pollQuestion = it; onError(null) },
+            onOptionAChange = { optionALabel = it; onError(null) },
+            onOptionBChange = { optionBLabel = it; onError(null) },
+            onOptionCChange = { optionCLabel = it }
+        )
+    } else {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it; onError(null) },
+            label = { Text("Stop Name") },
+            placeholder = { Text(categorySpec.stopTitlePlaceholder) },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("add_stop_title_input")
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        OutlinedTextField(
+            value = timeHhMm,
+            onValueChange = { timeHhMm = it; timeEditedByUser = true },
+            label = { Text("Time (HH:mm)") },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.weight(1f)
+        )
+        if (isEditMode && sortedDays.size > 1) {
+            MoveToDayStepperCard(
+                dayNumber = targetDay.dayNumber,
+                canMovePrev = selectedDayIndex > 0,
+                canMoveNext = selectedDayIndex < sortedDays.lastIndex,
+                onPrev = { selectedDayIndex = (selectedDayIndex - 1).coerceAtLeast(0) },
+                onNext = { selectedDayIndex = (selectedDayIndex + 1).coerceAtMost(sortedDays.lastIndex) },
                 modifier = Modifier.weight(1f)
             )
+        } else {
             OutlinedTextField(
                 value = confirmation,
                 onValueChange = { confirmation = it },
@@ -315,58 +399,72 @@ fun AddStopSheet(
                 modifier = Modifier.weight(1f)
             )
         }
+    }
 
-        if (selectedType == TripStopType.TRANSIT) {
-            TransitMetadataFields(
-                originCode = transitOriginCode,
-                destCode = transitDestCode,
-                carrier = transitCarrier,
-                onOriginChange = { transitOriginCode = it.uppercase().take(4) },
-                onDestChange = { transitDestCode = it.uppercase().take(4) },
-                onCarrierChange = { transitCarrier = it }
-            )
-        }
-
+    if (isEditMode && sortedDays.size > 1) {
         OutlinedTextField(
-            value = notes,
-            onValueChange = { notes = it },
-            label = { Text("Notes / Seat / Entrance Tip") },
+            value = confirmation,
+            onValueChange = { confirmation = it },
+            label = { Text("Confirmation #") },
+            placeholder = { Text("JR-9482") },
+            singleLine = true,
             colors = fieldColors,
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("add_stop_notes_input")
-        )
-
-        AddStopSheetActions(
-            primaryLabel = submitLabel,
-            isSubmitting = isSubmitting,
-            onDismiss = onDismiss,
-            onSubmit = {
-                validateAndBuildAddStopInput(
-                    dayLabel = day.label,
-                    selectedType = selectedType,
-                    enableGroupPoll = enableGroupPoll,
-                    title = title,
-                    notes = notes,
-                    timeHhMm = timeHhMm,
-                    confirmation = confirmation,
-                    transitOriginCode = transitOriginCode,
-                    transitDestCode = transitDestCode,
-                    transitCarrier = transitCarrier,
-                    pollQuestion = pollQuestion,
-                    optionALabel = optionALabel,
-                    optionBLabel = optionBLabel,
-                    optionCLabel = optionCLabel,
-                    existingPoll = existingPoll,
-                    existingDistrictLabel = editingStop?.districtLabel,
-                    weatherLabel = editingStop?.weatherLabel
-                ).fold(
-                    onSuccess = onSubmit,
-                    onFailure = { localError = it.message }
-                )
-            }
+            modifier = Modifier.fillMaxWidth()
         )
     }
+
+    if (selectedType == TripStopType.TRANSIT) {
+        TransitMetadataFields(
+            originCode = transitOriginCode,
+            destCode = transitDestCode,
+            carrier = transitCarrier,
+            onOriginChange = { transitOriginCode = it.uppercase().take(4) },
+            onDestChange = { transitDestCode = it.uppercase().take(4) },
+            onCarrierChange = { transitCarrier = it }
+        )
+    }
+
+    OutlinedTextField(
+        value = notes,
+        onValueChange = { notes = it },
+        label = { Text("Notes / Booking Details") },
+        colors = fieldColors,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("add_stop_notes_input")
+    )
+
+    AddStopSheetActions(
+        primaryLabel = submitLabel,
+        isEditMode = isEditMode,
+        isSubmitting = isSubmitting,
+        onDismiss = onDismiss,
+        onDeleteStop = onDeleteStop,
+        onSubmit = {
+            validateAndBuildAddStopInput(
+                dayLabel = targetDay.label,
+                selectedType = selectedType,
+                enableGroupPoll = enableGroupPoll,
+                title = title,
+                notes = notes,
+                timeHhMm = timeHhMm,
+                confirmation = confirmation,
+                transitOriginCode = transitOriginCode,
+                transitDestCode = transitDestCode,
+                transitCarrier = transitCarrier,
+                pollQuestion = pollQuestion,
+                optionALabel = optionALabel,
+                optionBLabel = optionBLabel,
+                optionCLabel = optionCLabel,
+                existingPoll = existingPoll,
+                existingDistrictLabel = if (targetDay.id == editingStop?.dayId) editingStop.districtLabel else targetDay.label.uppercase(),
+                weatherLabel = editingStop?.weatherLabel
+            ).fold(
+                onSuccess = { built -> onSubmit(targetDay.id, targetDay.tripDate, built) },
+                onFailure = { onError(it.message) }
+            )
+        }
+    )
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -525,10 +623,160 @@ private fun TransitMetadataFields(
 }
 
 @Composable
+internal fun EditStopSheetHeader(
+    eyebrow: String,
+    eyebrowColor: Color,
+    title: String,
+    isBusy: Boolean,
+    onBack: (() -> Unit)?,
+    onClose: () -> Unit
+) {
+    val palette = AeroTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (onBack != null) {
+            Surface(
+                onClick = onBack,
+                enabled = !isBusy,
+                shape = RoundedCornerShape(14.dp),
+                color = palette.cardSurface,
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                    .testTag("edit_stop_back_button")
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "← Back",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                        color = palette.primaryText
+                    )
+                }
+            }
+        } else {
+            Box(modifier = Modifier.size(44.dp))
+        }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = eyebrow,
+                style = AeroTextStyles.telemetryMono,
+                color = eyebrowColor
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
+                color = palette.primaryText,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        Surface(
+            onClick = onClose,
+            enabled = !isBusy,
+            shape = RoundedCornerShape(14.dp),
+            color = palette.cardSurface,
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .size(44.dp)
+                .testTag("edit_stop_close_button")
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Rounded.Close, contentDescription = "Close Editor", tint = palette.primaryText, modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoveToDayStepperCard(
+    dayNumber: Int,
+    canMovePrev: Boolean,
+    canMoveNext: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = AeroTheme.colors
+    AeroGlassCard(modifier = modifier, shape = AeroTheme.shapes.card) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "MOVE TO DAY",
+                style = AeroTextStyles.telemetryMono.copy(fontSize = 10.sp),
+                color = palette.mutedText
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    onClick = onPrev,
+                    enabled = canMovePrev,
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.cardSolid,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("move_day_prev_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.ChevronLeft,
+                            contentDescription = "Previous day",
+                            tint = if (canMovePrev) palette.primaryText else palette.mutedText.copy(alpha = 0.35f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Day $dayNumber",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 13.sp, fontWeight = FontWeight.Bold),
+                    color = palette.primaryText
+                )
+                Surface(
+                    onClick = onNext,
+                    enabled = canMoveNext,
+                    shape = RoundedCornerShape(8.dp),
+                    color = palette.cardSolid,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .testTag("move_day_next_button")
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Rounded.ChevronRight,
+                            contentDescription = "Next day",
+                            tint = if (canMoveNext) palette.primaryText else palette.mutedText.copy(alpha = 0.35f),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun AddStopSheetActions(
     primaryLabel: String,
+    isEditMode: Boolean,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
+    onDeleteStop: (() -> Unit)?,
     onSubmit: () -> Unit
 ) {
     val palette = AeroTheme.colors
@@ -536,16 +784,37 @@ private fun AddStopSheetActions(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        AeroSecondaryButton(
-            onClick = onDismiss,
-            enabled = !isSubmitting,
-            modifier = Modifier.weight(1f)
-        ) {
-            Text(
-                text = "Cancel",
-                style = MaterialTheme.typography.labelLarge,
-                color = palette.primaryText
-            )
+        if (isEditMode && onDeleteStop != null) {
+            Surface(
+                onClick = onDeleteStop,
+                enabled = !isSubmitting,
+                shape = RoundedCornerShape(16.dp),
+                color = palette.cardSurface,
+                border = BorderStroke(1.dp, palette.error),
+                modifier = Modifier
+                    .defaultMinSize(minWidth = 88.dp, minHeight = AeroTheme.spacing.minTouchTarget)
+                    .testTag("edit_sheet_delete_button")
+            ) {
+                Box(modifier = Modifier.padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "Delete",
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = palette.error
+                    )
+                }
+            }
+        } else {
+            AeroSecondaryButton(
+                onClick = onDismiss,
+                enabled = !isSubmitting,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = "Cancel",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.primaryText
+                )
+            }
         }
         AeroGradientButton(
             onClick = onSubmit,

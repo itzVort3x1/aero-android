@@ -420,7 +420,14 @@ class TripsViewModel(
 
     fun openTrip(tripId: String) {
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingDetail = true, detailBannerMessage = null, onlineViewers = emptyList()) }
+            _uiState.update {
+                it.copy(
+                    isLoadingDetail = true,
+                    detailBannerMessage = null,
+                    deletedStopUndo = null,
+                    onlineViewers = emptyList()
+                )
+            }
             tripRepository.getTripDetail(tripId).fold(
                 onSuccess = { detail ->
                     _uiState.update {
@@ -495,14 +502,37 @@ class TripsViewModel(
         )
     }
 
-    fun onEditStop(stop: TripStop, dayDateIso: String, input: AddStopInput) {
+    fun onEditStop(
+        stop: TripStop,
+        targetDayId: String,
+        targetDayDateIso: String,
+        input: AddStopInput
+    ) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
         if (input.title.trim().isEmpty()) return
+
+        if (targetDayId != stop.dayId) {
+            executeStopMutation(
+                trip = currentTrip,
+                selectedDayId = targetDayId,
+                successMessage = "Moved \"${input.title.trim()}\" to new day",
+                failureFallback = "Failed to move stop."
+            ) {
+                tripRepository.moveStopToDay(
+                    tripId = currentTrip.id,
+                    stop = stop,
+                    targetDayId = targetDayId,
+                    targetDayDateIso = targetDayDateIso,
+                    input = input
+                )
+            }
+            return
+        }
 
         saveStopMutation(
             trip = currentTrip,
             dayId = stop.dayId,
-            dayDateIso = dayDateIso,
+            dayDateIso = targetDayDateIso,
             stopId = stop.id,
             sortOrder = stop.sortOrder,
             input = input,
@@ -510,6 +540,34 @@ class TripsViewModel(
             successMessage = "Updated \"${input.title.trim()}\"",
             failureFallback = "Failed to update stop."
         )
+    }
+
+    fun onMoveStopInDay(stopId: String, delta: Int) {
+        val currentTrip = _uiState.value.activeTripDetail ?: return
+        val targetStop = currentTrip.stops.firstOrNull { it.id == stopId } ?: return
+        val dayStops = currentTrip.stops.filter { it.dayId == targetStop.dayId }.sortedBy { it.sortOrder }
+        val index = dayStops.indexOfFirst { it.id == stopId }
+        val nextIndex = index + delta
+        if (index !in dayStops.indices || nextIndex !in dayStops.indices) return
+
+        val reordered = dayStops.toMutableList()
+        val item = reordered.removeAt(index)
+        reordered.add(nextIndex, item)
+        val reorderedIds = reordered.map { it.id }
+        val orderById = reorderedIds.withIndex().associate { it.value to it.index }
+        val optimisticStops = currentTrip.stops.map { s ->
+            if (s.dayId == targetStop.dayId) orderById[s.id]?.let { s.copy(sortOrder = it) } ?: s else s
+        }
+        _uiState.update { it.copy(activeTripDetail = currentTrip.copy(stops = optimisticStops)) }
+
+        executeStopMutation(
+            trip = currentTrip.copy(stops = optimisticStops),
+            selectedDayId = null,
+            successMessage = null,
+            failureFallback = "Failed to reorder stops."
+        ) {
+            tripRepository.reorderDayStops(currentTrip.id, targetStop.dayId, reorderedIds)
+        }
     }
 
     private fun upsertPollOnStop(
@@ -618,6 +676,8 @@ class TripsViewModel(
 
     fun onDeleteStop(stopId: String) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
+        val removed = currentTrip.stops.firstOrNull { it.id == stopId }
+        val dayDate = removed?.let { stop -> currentTrip.days.firstOrNull { it.id == stop.dayId }?.tripDate }
         executeStopMutation(
             trip = currentTrip,
             selectedDayId = null,
@@ -626,6 +686,30 @@ class TripsViewModel(
         ) {
             tripRepository.deleteStop(currentTrip.id, stopId)
         }
+        if (removed != null && dayDate != null) {
+            _uiState.update { it.copy(deletedStopUndo = DeletedStopSnapshot(removed, dayDate)) }
+        }
+    }
+
+    fun onUndoDeleteStop() {
+        val currentTrip = _uiState.value.activeTripDetail ?: return
+        val snapshot = _uiState.value.deletedStopUndo ?: return
+        _uiState.update { it.copy(deletedStopUndo = null) }
+        saveStopMutation(
+            trip = currentTrip,
+            dayId = snapshot.stop.dayId,
+            dayDateIso = snapshot.dayDateIso,
+            stopId = snapshot.stop.id,
+            sortOrder = snapshot.stop.sortOrder,
+            input = snapshot.stop.toUpsertInput(),
+            selectedDayId = snapshot.stop.dayId,
+            successMessage = "Restored \"${snapshot.stop.title}\"",
+            failureFallback = "Failed to restore stop."
+        )
+    }
+
+    fun onDismissUndoDelete() {
+        _uiState.update { it.copy(deletedStopUndo = null) }
     }
 
     private fun executeStopMutation(

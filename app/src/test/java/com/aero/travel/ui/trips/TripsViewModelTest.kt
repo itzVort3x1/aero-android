@@ -188,7 +188,7 @@ class TripsViewModelTest {
             existingDistrictLabel = plainActivityStop.districtLabel,
             weatherLabel = plainActivityStop.weatherLabel
         ).getOrThrow()
-        viewModel.onEditStop(plainActivityStop, day.tripDate, editPollInput)
+        viewModel.onEditStop(plainActivityStop, day.id, day.tripDate, editPollInput)
         runCurrent()
         val converted = viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == plainActivityStop.id }
         assertEquals(TripStopType.ACTIVITY, converted.stopType)
@@ -196,10 +196,49 @@ class TripsViewModelTest {
         assertEquals(plainActivityStop.weatherLabel, converted.weatherLabel)
         assertEquals(plainActivityStop.photoTimestamps, converted.photoTimestamps)
 
+        // Reorder stops within Day 1 cleanly
+        val day1SortedBefore = viewModel.uiState.value.activeTripDetail!!.stops
+            .filter { it.dayId == day.id }
+            .sortedBy { it.sortOrder }
+        val firstStopId = day1SortedBefore[0].id
+        val secondStopId = day1SortedBefore[1].id
+        viewModel.onMoveStopInDay(firstStopId, +1)
+        runCurrent()
+        val day1SortedAfter = viewModel.uiState.value.activeTripDetail!!.stops
+            .filter { it.dayId == day.id }
+            .sortedBy { it.sortOrder }
+        assertEquals(secondStopId, day1SortedAfter[0].id)
+        assertEquals(firstStopId, day1SortedAfter[1].id)
+
+        // Move a stop to Day 2 via onEditStop
+        val day2 = viewModel.uiState.value.activeTripDetail!!.days[1]
+        viewModel.onEditStop(
+            converted,
+            day2.id,
+            day2.tripDate,
+            editPollInput.copy(districtLabel = day2.label.uppercase())
+        )
+        runCurrent()
+        assertEquals(
+            day2.id,
+            viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == converted.id }.dayId
+        )
+
+        // Delete stop populates Undo snapshot and Undo restores it
+        viewModel.onDeleteStop(converted.id)
+        runCurrent()
+        assertFalse(viewModel.uiState.value.activeTripDetail!!.stops.any { it.id == converted.id })
+        assertEquals(converted.id, viewModel.uiState.value.deletedStopUndo?.stop?.id)
+
+        viewModel.onUndoDeleteStop()
+        runCurrent()
+        assertTrue(viewModel.uiState.value.activeTripDetail!!.stops.any { it.id == converted.id })
+        assertNull(viewModel.uiState.value.deletedStopUndo)
+
         // Editing an existing poll preserves option baseVotes and selectedOptionId
         val editedPollInput = validateAndBuildAddStopInput(
             dayLabel = day.label,
-            selectedType = afterOption.let { pollStop.stopType },
+            selectedType = pollStop.stopType,
             enableGroupPoll = true,
             title = "",
             notes = "Updated notes",

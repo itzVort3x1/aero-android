@@ -49,6 +49,7 @@ fun AeroGradientButton(
     enabled: Boolean = true,
     isLoading: Boolean = false,
     loadingLabel: String = "Signing in...",
+    fillMaxWidth: Boolean = true,
     minHeight: Dp = AeroTheme.spacing.primaryButtonHeight,
     shape: Shape = AeroTheme.shapes.button,
     contentPadding: PaddingValues = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
@@ -59,10 +60,11 @@ fun AeroGradientButton(
     val gradient = Brush.linearGradient(
         colors = listOf(palette.accent, palette.accentSecondary)
     )
+    val widthMod = if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier
 
     Surface(
         modifier = modifier
-            .fillMaxWidth()
+            .then(widthMod)
             .defaultMinSize(minHeight = minHeight)
             .shadow(
                 elevation = if (enabled && !isLoading) 10.dp else 0.dp,
@@ -81,7 +83,7 @@ fun AeroGradientButton(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
+                .then(widthMod)
                 .padding(contentPadding),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
@@ -113,12 +115,14 @@ fun AeroSecondaryButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    fillMaxWidth: Boolean = true,
     minHeight: Dp = AeroTheme.spacing.minTouchTarget,
     shape: Shape = AeroTheme.shapes.button,
     content: @Composable RowScope.() -> Unit
 ) {
     val palette = AeroTheme.colors
     val haptics = LocalHapticFeedback.current
+    val widthMod = if (fillMaxWidth) Modifier.fillMaxWidth() else Modifier
 
     Surface(
         onClick = {
@@ -127,7 +131,7 @@ fun AeroSecondaryButton(
         },
         enabled = enabled,
         modifier = modifier
-            .fillMaxWidth()
+            .then(widthMod)
             .defaultMinSize(minHeight = minHeight),
         shape = shape,
         color = palette.cardSurface,
@@ -135,7 +139,7 @@ fun AeroSecondaryButton(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxWidth()
+                .then(widthMod)
                 .padding(horizontal = 18.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,

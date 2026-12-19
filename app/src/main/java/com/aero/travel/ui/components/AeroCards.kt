@@ -3,8 +3,8 @@ package com.aero.travel.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -113,24 +113,8 @@ fun AeroGlassCard(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val haptics = LocalHapticFeedback.current
-    val longClickColumnModifier = if (onLongClick != null) {
-        val interactionSource = remember { MutableInteractionSource() }
-        Modifier.combinedClickable(
-            interactionSource = interactionSource,
-            indication = null,
-            onClick = { onClick?.invoke() },
-            onLongClick = {
-                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                onLongClick()
-            }
-        )
-    } else {
-        Modifier
-    }
-
-    if (onClick != null && onLongClick == null) {
+    if (onClick == null && onLongClick == null) {
         Surface(
-            onClick = onClick,
             modifier = modifier,
             shape = shape,
             color = AeroTheme.colors.cardSurface,
@@ -139,13 +123,27 @@ fun AeroGlassCard(
             Column(content = content)
         }
     } else {
-        Surface(
-            modifier = modifier,
-            shape = shape,
-            color = AeroTheme.colors.cardSurface,
-            border = BorderStroke(1.dp, borderColor)
+        Box(
+            modifier = modifier
+                .background(AeroTheme.colors.cardSurface, shape)
+                .border(1.dp, borderColor, shape)
+                .clip(shape)
+                .combinedClickable(
+                    onClick = {
+                        if (onClick != null) {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onClick()
+                        }
+                    },
+                    onLongClick = onLongClick?.let { callback ->
+                        {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            callback()
+                        }
+                    }
+                )
         ) {
-            Column(modifier = longClickColumnModifier, content = content)
+            Column(modifier = Modifier.fillMaxWidth(), content = content)
         }
     }
 }

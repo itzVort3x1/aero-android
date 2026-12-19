@@ -4,8 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -366,7 +368,11 @@ class AddTripScreensTest {
                     ),
                     onVotePoll = viewModel::onVotePoll,
                     onAddPollOption = viewModel::onAddPollOption,
-                    onEditStop = viewModel::onEditStop
+                    onEditStop = viewModel::onEditStop,
+                    onMoveStopInDay = viewModel::onMoveStopInDay,
+                    deletedStopUndo = state.deletedStopUndo,
+                    onUndoDeleteStop = viewModel::onUndoDeleteStop,
+                    onDismissUndoDelete = viewModel::onDismissUndoDelete
                 )
             }
         }
@@ -377,34 +383,57 @@ class AddTripScreensTest {
 
         composeRule.onNodeWithText("2 Online: Ken, Maya").assertIsDisplayed()
         composeRule.onNodeWithText("KIX").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("10:30 • ACTIVITY").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Sagano Bamboo Sanctuary").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("75%").performScrollTo().assertIsDisplayed()
-        // Cards stay uncluttered: no inline "+ Poll" chip rendered on cards
+        composeRule.onNodeWithText("Tap any stop", substring = true).assertIsDisplayed()
+        // Cards at rest stay serene: no "+ Poll" pill and no card-level overflow menu buttons
         assertEquals(0, composeRule.onAllNodes(hasText("+ Poll")).fetchSemanticsNodes().size)
-
-        // Long-press on Rail Pass card opens Edit Stop directly
         val railStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.stopType == TripStopType.TRANSIT }.id
-        composeRule.onNodeWithTag("trip_stop_card_$railStopId").performScrollTo().performTouchInput { longClick() }
+        assertEquals(0, composeRule.onAllNodes(hasTestTag("stop_menu_$railStopId")).fetchSemanticsNodes().size)
+
+        // Tap Rail Pass card -> opens 2b Stop Detail Sheet -> tap Edit Stop -> opens 2c Edit Sheet -> Save Changes
+        composeRule.onNodeWithTag("trip_stop_card_$railStopId").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("stop_detail_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("stop_detail_edit_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_stop_back_button").assertIsDisplayed()
         composeRule.onNodeWithTag("add_stop_sheet").assertIsDisplayed()
-        composeRule.onNodeWithText("Edit Stop").assertIsDisplayed()
         composeRule.onNodeWithTag("add_stop_notes_input").performScrollTo().performTextReplacement("Car 5 • Seats 14A-D")
         composeRule.onNodeWithTag("submit_add_stop_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Car 5 • Seats 14A-D").performScrollTo().assertIsDisplayed()
 
-        // Ellipsis menu (⋮) -> Edit Stop converts Activity stop to a Group Poll in-place
+        // Tap Sagano card -> Detail Sheet ⋯ -> Edit Stop Details -> flip Group Poll ON -> Save Changes
         val saganoStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.title == "Sagano Bamboo Sanctuary" }.id
-        composeRule.onNodeWithTag("stop_menu_$saganoStopId").performScrollTo().performClick()
-        composeRule.onNodeWithTag("edit_stop_$saganoStopId").performClick()
+        composeRule.onNodeWithTag("trip_stop_card_$saganoStopId").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("stop_detail_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("stop_detail_ellipsis_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("sheet_menu_edit_details").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("add_stop_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("toggle_group_poll_switch").performScrollTo().performClick()
-        composeRule.onNodeWithText("Save Activity Poll").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("group_poll_question_input").performScrollTo().performTextInput("Afternoon Grove Vote?")
         composeRule.onNodeWithTag("group_poll_option_b_input").performScrollTo().performTextInput("Monkey Park")
         composeRule.onNodeWithTag("submit_add_stop_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Afternoon Grove Vote?").performScrollTo().assertIsDisplayed()
+
+        // Long-press Rail card enters Calm Reorder Mode (2d), moves down, then taps Done
+        composeRule.onNodeWithTag("trip_stop_card_$railStopId").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithText("Reordering Day 1").assertIsDisplayed()
+        composeRule.onNodeWithTag("reorder_dock_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("reorder_down_$railStopId").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            1,
+            viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == railStopId }.sortOrder
+        )
+        composeRule.onNodeWithTag("reorder_done_button").performClick()
+        composeRule.waitForIdle()
 
         // Vote Option B -> percentages rebalance to 50% / 50%
         val day1PollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first {
@@ -453,12 +482,30 @@ class AddTripScreensTest {
         composeRule.onNodeWithText("Evening Transfer Vote?").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("09:00 • TRANSIT POLL").performScrollTo().assertIsDisplayed()
 
-        // Delete Transit Poll via its ellipsis overflow menu
+        // Tap Transit Poll card header -> Detail Sheet ⋯ -> Delete Stop + UNDO restore, then Delete in Edit Sheet
         val transitPollId = viewModel.uiState.value.activeTripDetail!!.stops.first {
             it.title == "Evening Transfer Vote?"
         }.id
-        composeRule.onNodeWithTag("stop_menu_$transitPollId").performScrollTo().performClick()
-        composeRule.onNodeWithTag("delete_stop_$transitPollId").performClick()
+        composeRule.onNodeWithTag("trip_stop_card_$transitPollId").performScrollTo().performTouchInput {
+            click(Offset(centerX, 18f))
+        }
+        composeRule.onNodeWithTag("stop_detail_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("stop_detail_ellipsis_button").performClick()
+        composeRule.onNodeWithTag("sheet_menu_delete").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("undo_delete_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("undo_delete_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Evening Transfer Vote?").performScrollTo().assertIsDisplayed()
+
+        // Delete permanently via Edit Sheet red Delete CTA
+        composeRule.onNodeWithTag("trip_stop_card_$transitPollId").performScrollTo().performTouchInput {
+            click(Offset(centerX, 18f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("stop_detail_edit_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("edit_sheet_delete_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(0, composeRule.onAllNodes(hasText("Evening Transfer Vote?")).fetchSemanticsNodes().size)
 

@@ -47,18 +47,15 @@ fun AeroGroupPollCard(
     accentColor: Color,
     categoryIcon: ImageVector,
     poll: GroupPoll,
-    isMutating: Boolean,
     onVoteOption: (String) -> Unit,
     onAddOptionClick: (() -> Unit)?,
-    onDeleteClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    onEditClick: (() -> Unit)? = null,
+    onCardClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    reorderControls: (@Composable () -> Unit)? = null,
     notes: String? = null,
     metadataTag: String? = null,
-    stopIdTagPrefix: String = "poll",
-    menuTestTag: String = "menu_poll_stop",
-    editTestTag: String = "edit_poll_stop",
-    deleteTestTag: String = "delete_poll_stop"
+    stopIdTagPrefix: String = "poll"
 ) {
     val palette = AeroTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -68,7 +65,8 @@ fun AeroGroupPollCard(
         modifier = modifier.fillMaxWidth(),
         shape = AeroTheme.shapes.hero,
         borderColor = accentColor.copy(alpha = 0.78f),
-        onLongClick = if (!isMutating) onEditClick else null
+        onClick = onCardClick,
+        onLongClick = onLongClick
     ) {
         Column(
             modifier = Modifier
@@ -100,15 +98,6 @@ fun AeroGroupPollCard(
                             color = palette.mutedText
                         )
                     }
-                    AeroStopOverflowMenuButton(
-                        enabled = !isMutating,
-                        onEditClick = onEditClick,
-                        onDeleteClick = onDeleteClick,
-                        menuTestTag = menuTestTag,
-                        editTestTag = editTestTag,
-                        deleteTestTag = deleteTestTag,
-                        editLabel = "Edit Poll"
-                    )
                 }
             }
 
@@ -190,6 +179,8 @@ fun AeroGroupPollCard(
                     }
                 }
             }
+
+            reorderControls?.invoke()
         }
     }
 }

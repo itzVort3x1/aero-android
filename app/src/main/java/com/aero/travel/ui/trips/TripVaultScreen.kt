@@ -237,10 +237,8 @@ private fun VaultPollsSection(
             poll = poll,
             notes = stop.notes,
             metadataTag = stop.pollCardMetadataTag(),
-            isMutating = isMutatingStop,
             onVoteOption = { optId -> onVotePoll(stop.id, optId) },
             onAddOptionClick = null,
-            onDeleteClick = null,
             stopIdTagPrefix = "vault_poll_${stop.id}"
         )
     }

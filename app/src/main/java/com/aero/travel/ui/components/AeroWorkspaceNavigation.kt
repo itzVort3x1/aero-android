@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ConfirmationNumber
@@ -189,7 +190,7 @@ fun AeroThumbDaySwitcherBar(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "$dayDateLabel • Tap ‹ ›",
+                    text = "$dayDateLabel • Tap any stop",
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                     color = palette.mutedText,
                     maxLines = 1,
@@ -274,7 +275,84 @@ private fun ThumbDayArrowButton(
 }
 
 /**
- * Presence & day stop summary pill shown under the Plan header.
+ * Calm Reorder Mode bottom bar replacing the day switcher: [+ Add Stop] [✓ Done].
+ */
+@Composable
+fun AeroReorderDockBar(
+    isBusy: Boolean,
+    onAddStopClick: () -> Unit,
+    onDoneClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = AeroTheme.colors
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("reorder_dock_bar"),
+        shape = RoundedCornerShape(22.dp),
+        color = palette.cardSurface,
+        border = BorderStroke(1.dp, palette.border)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Surface(
+                onClick = onAddStopClick,
+                enabled = !isBusy,
+                shape = RoundedCornerShape(14.dp),
+                color = palette.cardSolid,
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget)
+                    .testTag("reorder_add_stop_button")
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "+ Add Stop",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                        color = palette.primaryText
+                    )
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Brush.linearGradient(listOf(palette.accent, palette.accentSecondary)))
+                    .clickable(enabled = !isBusy, role = Role.Button, onClick = onDoneClick)
+                    .testTag("reorder_done_button"),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = palette.ctaText,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                        color = palette.ctaText
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Presence & day stop summary pill shown under the Plan header (and amber Reordering Day banner in reorder mode).
  */
 @Composable
 fun AeroPresencePillBar(
@@ -282,10 +360,14 @@ fun AeroPresencePillBar(
     stopCount: Int,
     weatherSummary: String?,
     fallbackOnlineText: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    reorderDayNumber: Int? = null,
+    onDoneReorder: (() -> Unit)? = null
 ) {
     val palette = AeroTheme.colors
+    val isReordering = reorderDayNumber != null
     val presenceLabel = when {
+        isReordering -> "Reordering Day $reorderDayNumber"
         onlineViewers.size > 1 -> "${onlineViewers.size} Online: ${onlineViewers.joinToString(", ") { it.displayName }}"
         onlineViewers.size == 1 -> "1 Online: ${onlineViewers.first().displayName}"
         else -> fallbackOnlineText
@@ -317,7 +399,7 @@ fun AeroPresencePillBar(
                     modifier = Modifier
                         .size(8.dp)
                         .clip(CircleShape)
-                        .background(palette.success)
+                        .background(if (isReordering) palette.warning else palette.success)
                 )
                 Text(
                     text = presenceLabel,
@@ -333,12 +415,28 @@ fun AeroPresencePillBar(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Text(
-                text = rightSummary,
-                style = AeroTextStyles.telemetryMono.copy(fontSize = 11.sp),
-                color = palette.mutedText,
-                maxLines = 1
-            )
+            if (isReordering && onDoneReorder != null) {
+                Surface(
+                    onClick = onDoneReorder,
+                    shape = RoundedCornerShape(10.dp),
+                    color = palette.glow,
+                    modifier = Modifier.testTag("presence_reorder_done_button")
+                ) {
+                    Text(
+                        text = "Done",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 11.sp),
+                        color = palette.accent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            } else {
+                Text(
+                    text = rightSummary,
+                    style = AeroTextStyles.telemetryMono.copy(fontSize = 11.sp),
+                    color = palette.mutedText,
+                    maxLines = 1
+                )
+            }
         }
     }
 }

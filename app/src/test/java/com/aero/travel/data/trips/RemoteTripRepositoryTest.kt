@@ -258,6 +258,23 @@ class RemoteTripRepositoryTest {
         val share = repository.createShareLink("trip-poll", TripRole.VIEWER).getOrThrow()
         assertTrue(share.fullShareUrl.endsWith("/api/shared/tok123"))
         assertEquals("/api/trips/trip-poll/share-link", server.takeRequest().path)
+
+        // 4) Cross-day move uses atomic DELETE_STOP + UPSERT_STOP batch so backend updates dayId cleanly
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"serverTime":"2026-10-12T00:00:00Z","appliedCount":2}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tripJson))
+        val stopToMove = voted.stops.first()
+        val moved = repository.moveStopToDay(
+            tripId = "trip-poll",
+            stop = stopToMove,
+            targetDayId = "d2",
+            targetDayDateIso = "2026-10-13",
+            input = stopToMove.toUpsertInput()
+        )
+        assertTrue(moved.isSuccess)
+        val moveSyncBody = server.takeRequest().body.readUtf8()
+        assertTrue(moveSyncBody.contains("DELETE_STOP"))
+        assertTrue(moveSyncBody.contains("UPSERT_STOP"))
+        assertTrue(moveSyncBody.contains("\"dayId\":\"d2\""))
     }
 
     @Test

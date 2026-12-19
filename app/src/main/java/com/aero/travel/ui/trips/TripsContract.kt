@@ -10,8 +10,14 @@ import com.aero.travel.domain.trips.OnlineViewer
 import com.aero.travel.domain.trips.SampleRouteTemplate
 import com.aero.travel.domain.trips.ShareLinkInfo
 import com.aero.travel.domain.trips.TripDetail
+import com.aero.travel.domain.trips.TripStop
 import com.aero.travel.domain.trips.TripSummary
 import java.time.LocalDate
+
+data class DeletedStopSnapshot(
+    val stop: TripStop,
+    val dayDateIso: String
+)
 
 data class TripsUiState(
     val trips: List<TripSummary> = emptyList(),
@@ -60,6 +66,7 @@ data class TripsUiState(
     val isMutatingStop: Boolean = false,
     val detailBannerMessage: String? = null,
     val isDetailBannerError: Boolean = false,
+    val deletedStopUndo: DeletedStopSnapshot? = null,
 
     // Share Link sheet state
     val isGeneratingShareLink: Boolean = false,
