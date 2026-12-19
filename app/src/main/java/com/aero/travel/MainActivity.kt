@@ -28,6 +28,7 @@ import com.aero.travel.ui.auth.LoginScreen
 import com.aero.travel.ui.auth.SkeletonHandoffScreen
 import com.aero.travel.ui.components.LocalAeroAvatarLoader
 import com.aero.travel.ui.navigation.AeroRoute
+import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.profile.ProfileScreen
 import com.aero.travel.ui.theme.AeroTheme
 import com.aero.travel.ui.theme.AeroThemeMode
@@ -139,8 +140,14 @@ fun AeroAppRoot(
         uiState.route !is AeroRoute.TripsDeck
 
     BackHandler(enabled = enableCustomBack) {
-        when (uiState.route) {
-            is AeroRoute.TripDetail -> authViewModel.navigateToTripsHome()
+        when (val activeRoute = uiState.route) {
+            is AeroRoute.TripDetail -> {
+                if (activeRoute.workspaceTab != AeroWorkspaceTab.PLAN) {
+                    authViewModel.switchTripWorkspaceTab(AeroWorkspaceTab.PLAN, activeRoute.tripId)
+                } else {
+                    authViewModel.navigateToTripsHome()
+                }
+            }
             is AeroRoute.AddTripByoAi -> {
                 val step = tripsState?.byoStep
                 when (step) {
@@ -197,7 +204,14 @@ fun AeroAppRoot(
                             authViewModel.openTripDetail(created.id)
                         }
                     },
-                    onOpenProfile = authViewModel::openProfile
+                    onOpenProfile = authViewModel::openProfile,
+                    onSelectWorkspaceTab = { tab ->
+                        if (tab != AeroWorkspaceTab.TRIPS) {
+                            tripsViewModel.showNoTripsYetNotice(
+                                "Start a trip, clone a sample route, or Draft with AI to open ${tab.label}."
+                            )
+                        }
+                    }
                 )
             }
 
@@ -219,7 +233,16 @@ fun AeroAppRoot(
                     },
                     onOpenBlankTrip = tripsViewModel::openBlankTripSheet,
                     onRefreshTrips = tripsViewModel::onRefreshTrips,
-                    onOpenProfile = authViewModel::openProfile
+                    onOpenProfile = authViewModel::openProfile,
+                    onSelectWorkspaceTab = { tab ->
+                        if (tab != AeroWorkspaceTab.TRIPS) {
+                            val targetId = tripsState.activeTripDetail?.id ?: tripsState.trips.firstOrNull()?.id
+                            if (targetId != null) {
+                                tripsViewModel.ensureTripLoaded(targetId)
+                                authViewModel.switchTripWorkspaceTab(tab, targetId)
+                            }
+                        }
+                    }
                 )
             }
 
@@ -266,7 +289,7 @@ fun AeroAppRoot(
             }
 
             is AeroRoute.TripDetail -> {
-                val activeTrip = tripsState?.activeTripDetail
+                val activeTrip = tripsState?.activeTripDetail?.takeIf { it.id == route.tripId }
                 if (tripsViewModel != null && activeTrip != null) {
                     TripDetailScreen(
                         trip = activeTrip,
@@ -278,7 +301,24 @@ fun AeroAppRoot(
                         onBackToTrips = authViewModel::navigateToTripsHome,
                         onSelectDay = tripsViewModel::onSelectDetailDay,
                         onAddStop = tripsViewModel::onAddStop,
-                        onDeleteStop = tripsViewModel::onDeleteStop
+                        onDeleteStop = tripsViewModel::onDeleteStop,
+                        activeTab = route.workspaceTab,
+                        onSelectWorkspaceTab = { tab ->
+                            authViewModel.switchTripWorkspaceTab(tab, route.tripId)
+                        },
+                        onlineViewers = tripsState.onlineViewers,
+                        onVoteFoodPoll = tripsViewModel::onVoteFoodPoll,
+                        onAddFoodPollOption = tripsViewModel::onAddFoodPollOption,
+                        onCreateFoodPollForStop = tripsViewModel::onCreateFoodPollForStop,
+                        isGeneratingShareLink = tripsState.isGeneratingShareLink,
+                        shareLinkInfo = tripsState.shareLinkInfo,
+                        shareError = tripsState.shareError,
+                        onCreateShareLink = tripsViewModel::onCreateShareLink,
+                        onDismissShareState = tripsViewModel::onDismissShareState,
+                        onOpenByoAi = {
+                            tripsViewModel.openByoAiWizard(ByoAiStep.REDIRECT)
+                            authViewModel.openAddTripByoAi()
+                        }
                     )
                 } else {
                     SkeletonHandoffScreen(

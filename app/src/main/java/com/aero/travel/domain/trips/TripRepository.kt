@@ -41,5 +41,22 @@ interface TripRepository {
 
     suspend fun deleteStop(tripId: String, stopId: String): Result<TripDetail>
 
+    suspend fun voteFoodPoll(
+        tripId: String,
+        stopId: String,
+        optionId: String
+    ): Result<TripDetail> = Result.failure(UnsupportedOperationException("Food voting unavailable"))
+
+    suspend fun pingPresence(
+        tripId: String,
+        activeScreen: String = "timeline"
+    ): List<OnlineViewer> = emptyList()
+
+    suspend fun createShareLink(
+        tripId: String,
+        role: TripRole,
+        validForHours: Long = 168L
+    ): Result<ShareLinkInfo> = Result.failure(UnsupportedOperationException("Sharing unavailable"))
+
     suspend fun clearLocalCache()
 }

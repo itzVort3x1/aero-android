@@ -16,6 +16,7 @@ import com.aero.travel.data.network.ApiErrorParser
 import com.aero.travel.data.preferences.AndroidOfflineCacheStatsProvider
 import com.aero.travel.data.preferences.SharedPreferencesUserPreferencesRepository
 import com.aero.travel.data.trips.AeroTripsApi
+import com.aero.travel.data.trips.FileFoodPollVoteStore
 import com.aero.travel.data.trips.FileTripCacheStore
 import com.aero.travel.data.trips.RemoteTripRepository
 import com.aero.travel.domain.auth.AuthRepository
@@ -93,7 +94,8 @@ class DefaultAeroAppContainer(
             tripsApi = tripsApi,
             cacheStore = FileTripCacheStore(context = applicationContext, json = json),
             authRepository = authRepository,
-            errorParser = errorParser
+            errorParser = errorParser,
+            pollVoteStore = FileFoodPollVoteStore(context = applicationContext, json = json)
         )
     }
 

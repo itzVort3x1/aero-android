@@ -16,6 +16,7 @@ import com.aero.travel.domain.auth.AeroUser
 import com.aero.travel.domain.auth.AuthProvider
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.trips.InMemoryTripRepository
+import com.aero.travel.domain.trips.OnlineViewer
 import com.aero.travel.ui.theme.AeroTheme
 import com.aero.travel.ui.theme.AeroThemeMode
 import com.aero.travel.ui.trips.ByoAiWizardScreen
@@ -113,7 +114,12 @@ class AddTripInstrumentedTest {
                         onBackToTrips = { screenMode = "empty" },
                         onSelectDay = viewModel::onSelectDetailDay,
                         onAddStop = viewModel::onAddStop,
-                        onDeleteStop = viewModel::onDeleteStop
+                        onDeleteStop = viewModel::onDeleteStop,
+                        onlineViewers = listOf(
+                            OnlineViewer("u-k", "Ken", "timeline"),
+                            OnlineViewer("u-m", "Maya", "timeline")
+                        ),
+                        onVoteFoodPoll = viewModel::onVoteFoodPoll
                     )
                 }
             }
@@ -132,5 +138,11 @@ class AddTripInstrumentedTest {
             composeRule.onAllNodes(hasTestTag("trip_detail_screen")).fetchSemanticsNodes().isNotEmpty()
         }
         composeRule.onNodeWithText("Autumn in Kyoto & Osaka").assertIsDisplayed()
+        composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
+        val pollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.foodPoll != null }.id
+        composeRule.onNodeWithTag("food_poll_${pollStopId}_option_B").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            viewModel.uiState.value.activeTripDetail?.stops?.first { it.id == pollStopId }?.foodPoll?.selectedOptionId == "B"
+        }
     }
 }

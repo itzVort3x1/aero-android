@@ -11,6 +11,10 @@ import com.aero.travel.domain.trips.AddStopInput
 import com.aero.travel.domain.trips.AiDraftDay
 import com.aero.travel.domain.trips.AiDraftStop
 import com.aero.travel.domain.trips.AiDraftTrip
+import com.aero.travel.domain.trips.FoodPoll
+import com.aero.travel.domain.trips.FoodPollOption
+import com.aero.travel.domain.trips.StopRichMetadataCodec
+import com.aero.travel.domain.trips.TripRole
 import com.aero.travel.domain.trips.TripStopType
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -193,6 +197,67 @@ class RemoteTripRepositoryTest {
         val offlineDetail = repository.getTripDetail("trip-2")
         assertTrue(offlineDetail.isSuccess)
         assertEquals(2, offlineDetail.getOrThrow().stops.size)
+    }
+
+    @Test
+    fun voteFoodPollPresenceAndShareLink_persistLocallyAndSyncBackend() = runTest {
+        val encodedNotes = StopRichMetadataCodec.encode(
+            visibleNotes = "Lunch vote",
+            foodPoll = FoodPoll(
+                question = "Lunch Consensus: Soba or Kaiseki?",
+                options = listOf(
+                    FoodPollOption("A", "Yoshimura River Soba", baseVotes = 2),
+                    FoodPollOption("B", "Shoraian Tofu Kaiseki", baseVotes = 1)
+                ),
+                selectedOptionId = "A"
+            ),
+            districtLabel = "GROUP POLL"
+        )!!
+        val jsonEscapedNotes = kotlinx.serialization.json.Json.encodeToString(
+            kotlinx.serialization.serializer<String>(),
+            encodedNotes
+        )
+
+        val tripJson = """
+            {
+              "id": "trip-poll",
+              "title": "Kyoto Food Trip",
+              "destination": "Kyoto, Japan",
+              "startDate": "2026-10-12",
+              "endDate": "2026-10-12",
+              "viewerRole": "OWNER",
+              "days": [{"id": "d1", "tripId": "trip-poll", "dayNumber": 1, "tripDate": "2026-10-12", "label": "Arashiyama"}],
+              "stops": [{"id": "s1", "dayId": "d1", "stopType": "FOOD", "title": "Lunch Consensus: Soba or Kaiseki?", "notes": $jsonEscapedNotes, "sortOrder": 0}]
+            }
+        """.trimIndent()
+
+        // 1) Load detail
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tripJson))
+        val initial = repository.getTripDetail("trip-poll").getOrThrow()
+        assertEquals("A", initial.stops.first().foodPoll?.selectedOptionId)
+
+        // 2) Vote Option B -> outbox sync + refreshed detail
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"serverTime":"2026-10-12T00:00:00Z","appliedCount":1}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tripJson))
+        val voted = repository.voteFoodPoll("trip-poll", "s1", "B").getOrThrow()
+        assertEquals("B", voted.stops.first().foodPoll?.selectedOptionId)
+        assertEquals(50, voted.stops.first().foodPoll?.percentageFor(voted.stops.first().foodPoll!!.options[1]))
+        server.takeRequest() // GET detail
+        val voteSyncReq = server.takeRequest()
+        assertEquals("/api/trips/trip-poll/sync", voteSyncReq.path)
+        server.takeRequest() // refreshed GET
+
+        // 3) Presence heartbeat & Share link
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""[{"userId":"u2","displayName":"Ken","activeScreen":"timeline"}]"""))
+        val viewers = repository.pingPresence("trip-poll", "timeline")
+        assertEquals(1, viewers.size)
+        assertEquals("Ken", viewers.first().displayName)
+        assertEquals("/api/trips/trip-poll/presence/heartbeat", server.takeRequest().path)
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"token":"tok123","sharePath":"/api/shared/tok123","expiresAt":"2026-10-19T00:00:00Z"}"""))
+        val share = repository.createShareLink("trip-poll", TripRole.VIEWER).getOrThrow()
+        assertTrue(share.fullShareUrl.endsWith("/api/shared/tok123"))
+        assertEquals("/api/trips/trip-poll/share-link", server.takeRequest().path)
     }
 
     @Test

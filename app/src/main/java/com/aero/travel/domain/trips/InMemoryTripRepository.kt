@@ -101,7 +101,14 @@ class InMemoryTripRepository(
                     endTimeIso = s.endTime?.let { "${dayDate}T$it:00Z" },
                     latitude = s.latitude,
                     longitude = s.longitude,
-                    sortOrder = idx
+                    confirmationCode = s.confirmationCode,
+                    sortOrder = idx,
+                    foodPoll = s.foodPoll,
+                    transitMeta = s.transitMeta,
+                    districtLabel = s.districtLabel,
+                    weatherLabel = s.weatherLabel,
+                    photoTimestamps = s.photoTimestamps,
+                    exifExtraCount = s.exifExtraCount
                 )
             }
         }
@@ -139,15 +146,26 @@ class InMemoryTripRepository(
         forcedFailure?.let { return Result.failure(it) }
         val existing = details[tripId] ?: return Result.failure(IllegalStateException("Trip not found"))
         val resolvedStopId = stopId ?: UUID.randomUUID().toString()
+        val existingStop = existing.stops.firstOrNull { it.id == resolvedStopId }
         val newStop = TripStop(
             id = resolvedStopId,
             dayId = dayId,
             stopType = input.stopType,
             title = input.title.trim(),
             notes = input.notes?.trim()?.ifBlank { null },
-            startTimeIso = input.timeHhMm?.trim()?.takeIf { it.isNotEmpty() }?.let { "${dayDateIso}T$it:00Z" },
+            startTimeIso = input.timeHhMm?.trim()?.takeIf { it.isNotEmpty() }?.let { "${dayDateIso}T$it:00Z" }
+                ?: existingStop?.startTimeIso,
+            endTimeIso = existingStop?.endTimeIso,
+            latitude = existingStop?.latitude,
+            longitude = existingStop?.longitude,
             confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
-            sortOrder = sortOrder
+            sortOrder = sortOrder,
+            foodPoll = input.foodPoll,
+            transitMeta = input.transitMeta ?: existingStop?.transitMeta,
+            districtLabel = input.districtLabel ?: existingStop?.districtLabel,
+            weatherLabel = input.weatherLabel ?: existingStop?.weatherLabel,
+            photoTimestamps = existingStop?.photoTimestamps.orEmpty(),
+            exifExtraCount = existingStop?.exifExtraCount ?: 0
         )
         val updatedStops = existing.stops.filterNot { it.id == resolvedStopId } + newStop
         val updated = existing.copy(stops = updatedStops)
@@ -161,6 +179,43 @@ class InMemoryTripRepository(
         val updated = existing.copy(stops = existing.stops.filterNot { it.id == stopId })
         storeDetail(updated)
         return Result.success(updated)
+    }
+
+    override suspend fun voteFoodPoll(tripId: String, stopId: String, optionId: String): Result<TripDetail> {
+        forcedFailure?.let { return Result.failure(it) }
+        val existing = details[tripId] ?: return Result.failure(IllegalStateException("Trip not found"))
+        val updatedStops = existing.stops.map { stop ->
+            if (stop.id == stopId && stop.foodPoll != null) {
+                stop.copy(foodPoll = stop.foodPoll.withVote(optionId))
+            } else {
+                stop
+            }
+        }
+        val updated = existing.copy(stops = updatedStops)
+        storeDetail(updated)
+        return Result.success(updated)
+    }
+
+    override suspend fun pingPresence(tripId: String, activeScreen: String): List<OnlineViewer> = listOf(
+        OnlineViewer("u-ken", "Ken", activeScreen),
+        OnlineViewer("u-maya", "Maya", activeScreen)
+    )
+
+    override suspend fun createShareLink(
+        tripId: String,
+        role: TripRole,
+        validForHours: Long
+    ): Result<ShareLinkInfo> {
+        forcedFailure?.let { return Result.failure(it) }
+        val token = "demo-${tripId.take(8)}-${role.name.lowercase()}"
+        return Result.success(
+            ShareLinkInfo(
+                token = token,
+                fullShareUrl = "https://aero-backend-muy9.onrender.com/api/shared/$token",
+                role = role,
+                expiresAt = LocalDate.now().plusDays((validForHours / 24L).coerceAtLeast(1L)).toString()
+            )
+        )
     }
 
     override suspend fun clearLocalCache() {

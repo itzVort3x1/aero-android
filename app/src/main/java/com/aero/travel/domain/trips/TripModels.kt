@@ -5,6 +5,8 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 enum class TripRole {
     OWNER,
@@ -72,6 +74,68 @@ data class TripDay(
     val label: String
 )
 
+data class FoodPollOption(
+    val id: String,
+    val label: String,
+    val baseVotes: Int = 0
+)
+
+data class FoodPoll(
+    val question: String,
+    val options: List<FoodPollOption>,
+    val selectedOptionId: String? = null
+) {
+    val totalVotes: Int
+        get() = options.sumOf { votesFor(it) }
+
+    fun votesFor(option: FoodPollOption): Int =
+        option.baseVotes.coerceAtLeast(0) + if (selectedOptionId == option.id) 1 else 0
+
+    fun percentageFor(option: FoodPollOption): Int {
+        val total = totalVotes
+        if (total <= 0) return 0
+        return ((votesFor(option) * 100.0) / total).roundToInt()
+    }
+
+    fun leadingOption(): FoodPollOption? =
+        options.maxByOrNull { votesFor(it) }
+
+    fun withVote(optionId: String): FoodPoll =
+        if (options.any { it.id == optionId }) copy(selectedOptionId = optionId) else this
+
+    fun withAddedOption(label: String): FoodPoll {
+        val cleanLabel = label.trim()
+        if (cleanLabel.isEmpty()) return this
+        val nextLetter = ('A' + options.size.coerceAtMost(25)).toString()
+        val id = nextLetter
+        return copy(options = options + FoodPollOption(id = id, label = cleanLabel, baseVotes = 0))
+    }
+}
+
+data class TransitStopMeta(
+    val badgeLabel: String = "RAIL PASS",
+    val originCode: String,
+    val originLabel: String,
+    val destinationCode: String,
+    val destinationLabel: String,
+    val carrierLine: String,
+    val seatInfo: String = "",
+    val offlineQrReady: Boolean = true
+)
+
+data class OnlineViewer(
+    val userId: String,
+    val displayName: String,
+    val activeScreen: String
+)
+
+data class ShareLinkInfo(
+    val token: String,
+    val fullShareUrl: String,
+    val role: TripRole,
+    val expiresAt: String
+)
+
 data class TripStop(
     val id: String,
     val dayId: String,
@@ -83,7 +147,13 @@ data class TripStop(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val confirmationCode: String? = null,
-    val sortOrder: Int = 0
+    val sortOrder: Int = 0,
+    val foodPoll: FoodPoll? = null,
+    val transitMeta: TransitStopMeta? = null,
+    val districtLabel: String? = null,
+    val weatherLabel: String? = null,
+    val photoTimestamps: List<String> = emptyList(),
+    val exifExtraCount: Int = 0
 )
 
 data class TripDetail(
@@ -103,6 +173,26 @@ data class TripDetail(
         startDate = startDate,
         endDate = endDate
     )
+
+    fun headerCoordinatesEyebrow(): String {
+        val coordStop = stops.firstOrNull { it.latitude != null && it.longitude != null }
+        val cityToken = destination.substringBefore(',').trim().ifBlank { destination }.uppercase(Locale.US)
+        return if (coordStop != null && coordStop.latitude != null && coordStop.longitude != null) {
+            val latHem = if (coordStop.latitude >= 0) "N" else "S"
+            val lonHem = if (coordStop.longitude >= 0) "E" else "W"
+            String.format(
+                Locale.US,
+                "%.2f° %s, %.2f° %s • %s",
+                abs(coordStop.latitude),
+                latHem,
+                abs(coordStop.longitude),
+                lonHem,
+                cityToken
+            )
+        } else {
+            "${TripAirportLookup.codeFor(destination)} • $cityToken"
+        }
+    }
 }
 
 data class AiDraftStop(
@@ -113,7 +203,14 @@ data class AiDraftStop(
     val startTime: String? = null,
     val endTime: String? = null,
     val latitude: Double? = null,
-    val longitude: Double? = null
+    val longitude: Double? = null,
+    val confirmationCode: String? = null,
+    val foodPoll: FoodPoll? = null,
+    val transitMeta: TransitStopMeta? = null,
+    val districtLabel: String? = null,
+    val weatherLabel: String? = null,
+    val photoTimestamps: List<String> = emptyList(),
+    val exifExtraCount: Int = 0
 )
 
 data class AiDraftDay(
@@ -185,7 +282,11 @@ data class AddStopInput(
     val title: String,
     val notes: String? = null,
     val timeHhMm: String? = null,
-    val confirmationCode: String? = null
+    val confirmationCode: String? = null,
+    val foodPoll: FoodPoll? = null,
+    val transitMeta: TransitStopMeta? = null,
+    val districtLabel: String? = null,
+    val weatherLabel: String? = null
 )
 
 data class SampleRouteTemplate(

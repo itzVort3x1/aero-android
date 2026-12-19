@@ -1,5 +1,9 @@
 package com.aero.travel.ui.trips
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
@@ -29,8 +33,10 @@ import com.aero.travel.domain.auth.AuthProvider
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.InMemorySessionStore
 import com.aero.travel.domain.trips.InMemoryTripRepository
+import com.aero.travel.domain.trips.OnlineViewer
 import com.aero.travel.domain.trips.TripSummary
 import com.aero.travel.ui.auth.AuthViewModel
+import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTheme
 import com.aero.travel.ui.theme.AeroThemeMode
 import okhttp3.mockwebserver.MockResponse
@@ -210,7 +216,7 @@ class AddTripScreensTest {
 
         // Step 3: save itinerary
         composeRule.onNodeWithText("STEP 3/3").assertIsDisplayed()
-        composeRule.onNodeWithText("Sagano Bamboo Grove").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sagano Bamboo Sanctuary").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("save_trip_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
@@ -324,5 +330,82 @@ class AddTripScreensTest {
         composeRule.onNodeWithTag("sign_out_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("login_screen").assertIsDisplayed()
+    }
+
+    @Test
+    fun planTimeline_rendersPresenceRailPassFoodPollAndInteractiveVotingPlusCreation() {
+        val repo = InMemoryTripRepository()
+        val viewModel = TripsViewModel(repo)
+        viewModel.onCloneSampleRoute(SampleRouteCatalog.templates().first()) {}
+
+        composeRule.setContent {
+            val state = viewModel.uiState.collectAsStateWithLifecycle().value
+            var activeTab by remember { mutableStateOf(AeroWorkspaceTab.PLAN) }
+            AeroTheme(themeMode = AeroThemeMode.DARK) {
+                TripDetailScreen(
+                    trip = state.activeTripDetail!!,
+                    selectedDayId = state.selectedDetailDayId,
+                    isMutatingStop = state.isMutatingStop,
+                    bannerMessage = state.detailBannerMessage,
+                    isBannerError = state.isDetailBannerError,
+                    onDismissBanner = viewModel::onDismissDetailBanner,
+                    onBackToTrips = {},
+                    onSelectDay = viewModel::onSelectDetailDay,
+                    onAddStop = viewModel::onAddStop,
+                    onDeleteStop = viewModel::onDeleteStop,
+                    activeTab = activeTab,
+                    onSelectWorkspaceTab = { activeTab = it },
+                    onlineViewers = listOf(
+                        OnlineViewer("u-k", "Ken", "timeline"),
+                        OnlineViewer("u-m", "Maya", "timeline")
+                    ),
+                    onVoteFoodPoll = viewModel::onVoteFoodPoll,
+                    onAddFoodPollOption = viewModel::onAddFoodPollOption,
+                    onCreateFoodPollForStop = viewModel::onCreateFoodPollForStop
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodes(hasTestTag("trip_detail_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText("2 Online: Ken, Maya").assertIsDisplayed()
+        composeRule.onNodeWithText("KIX").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sagano Bamboo Sanctuary").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("75%").performScrollTo().assertIsDisplayed()
+
+        // Vote Option B -> percentages rebalance to 50% / 50%
+        val day1PollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.foodPoll != null }.id
+        composeRule.onNodeWithTag("food_poll_${day1PollStopId}_option_B").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            "B",
+            viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == day1PollStopId }.foodPoll?.selectedOptionId
+        )
+
+        // Thumb-zone day switcher moves to Day 2
+        composeRule.onNodeWithTag("day_next_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Day 2 • Fushimi & Uji").assertIsDisplayed()
+
+        // Add a brand-new Food Poll from + Stop bottom sheet
+        composeRule.onNodeWithTag("add_stop_button").performClick()
+        composeRule.onNodeWithTag("add_stop_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("stop_type_FOOD_POLL").performScrollTo().performClick()
+        composeRule.onNodeWithTag("food_poll_question_input").performScrollTo().performTextInput("Tea Break Vote?")
+        composeRule.onNodeWithTag("food_poll_option_a_input").performScrollTo().performTextInput("Uji Matcha Parfait")
+        composeRule.onNodeWithTag("food_poll_option_b_input").performScrollTo().performTextInput("Hojicha Soft Serve")
+        composeRule.onNodeWithTag("submit_add_stop_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Tea Break Vote?").performScrollTo().assertIsDisplayed()
+
+        // Switch to Vault -> Food Votes tab & verify polls listed cleanly
+        composeRule.onNodeWithTag("bottom_tab_vault").performClick()
+        composeRule.onNodeWithTag("trip_vault_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("vault_tab_votes").performClick()
+        composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
     }
 }
