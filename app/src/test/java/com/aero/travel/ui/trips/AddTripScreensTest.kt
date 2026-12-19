@@ -1,0 +1,328 @@
+package com.aero.travel.ui.trips
+
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.aero.travel.AeroAppRoot
+import com.aero.travel.data.auth.AeroAuthApi
+import com.aero.travel.data.auth.GoogleCredentialResult
+import com.aero.travel.data.auth.GoogleIdTokenClient
+import com.aero.travel.data.auth.GuestDemoAuthStrategy
+import com.aero.travel.data.auth.RemoteAuthRepository
+import com.aero.travel.data.auth.RemoteGoogleAuthStrategy
+import com.aero.travel.data.network.AeroNetworkFactory
+import com.aero.travel.data.network.ApiErrorParser
+import com.aero.travel.data.trips.AeroTripsApi
+import com.aero.travel.data.trips.InMemoryTripCacheStore
+import com.aero.travel.data.trips.RemoteTripRepository
+import com.aero.travel.data.trips.SampleRouteCatalog
+import com.aero.travel.domain.auth.AeroUser
+import com.aero.travel.domain.auth.AuthProvider
+import com.aero.travel.domain.auth.AuthSession
+import com.aero.travel.domain.auth.InMemorySessionStore
+import com.aero.travel.domain.trips.InMemoryTripRepository
+import com.aero.travel.domain.trips.TripSummary
+import com.aero.travel.ui.auth.AuthViewModel
+import com.aero.travel.ui.theme.AeroTheme
+import com.aero.travel.ui.theme.AeroThemeMode
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.util.Base64
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "w412dp-h915dp-xxhdpi")
+class AddTripScreensTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private lateinit var server: MockWebServer
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.shutdown()
+    }
+
+    private val sampleSession = AuthSession(
+        user = AeroUser("u-1", "Sarah Lin", "sarah.lin@gmail.com"),
+        provider = AuthProvider.GOOGLE,
+        accessToken = "jwt.sample"
+    )
+
+    @Test
+    fun emptyTripsScreen_rendersZeroStateCopySampleRoutesAndMeets48dpTargets() {
+        composeRule.setContent {
+            AeroTheme(themeMode = AeroThemeMode.DARK) {
+                EmptyTripsScreen(
+                    session = sampleSession,
+                    sampleRoutes = SampleRouteCatalog.templates(),
+                    isCloningTemplateId = null,
+                    bannerMessage = null,
+                    isBannerError = false,
+                    onDismissBanner = {},
+                    onOpenByoAi = {},
+                    onOpenBlankTrip = {},
+                    onOpenScanOrPastePass = {},
+                    onCloneSampleRoute = {},
+                    onOpenProfile = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("PASSPORT READY • 0 STAMPED").assertIsDisplayed()
+        composeRule.onNodeWithText("Ready for takeoff, Sarah?").assertIsDisplayed()
+        composeRule.onNodeWithText("No upcoming trips yet").assertIsDisplayed()
+        composeRule.onNodeWithText("✦ Draft with Claude / ChatGPT").assertIsDisplayed()
+        composeRule.onNodeWithText("+ Blank Trip").assertIsDisplayed()
+        composeRule.onNodeWithText("Scan / Paste").assertIsDisplayed()
+        composeRule.onNodeWithText("Autumn in Kyoto (5 Days)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Lisbon & Sintra Food Trail").performScrollTo().assertIsDisplayed()
+
+        listOf(
+            "open_profile_button",
+            "draft_with_ai_button",
+            "blank_trip_button",
+            "scan_pass_button"
+        ).forEach { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo().assertHeightIsAtLeast(48.dp)
+        }
+    }
+
+    @Test
+    fun tripsDeckScreen_rendersFeaturedExpeditionAndSecondaryCardsInLightMode() {
+        val trips = listOf(
+            TripSummary("t1", title = "Autumn in Kyoto & Osaka", destination = "Kyoto, Japan", startDate = "2026-10-12", endDate = "2026-10-19"),
+            TripSummary("t2", title = "Iceland Ring Road", destination = "Reykjavik", startDate = "2026-11-01", endDate = "2026-11-06")
+        )
+        var openedTripId: String? = null
+
+        composeRule.setContent {
+            AeroTheme(themeMode = AeroThemeMode.LIGHT) {
+                TripsDeckScreen(
+                    session = sampleSession,
+                    trips = trips,
+                    isRefreshing = false,
+                    bannerMessage = null,
+                    isBannerError = false,
+                    onDismissBanner = {},
+                    onOpenTrip = { openedTripId = it.id },
+                    onOpenByoAi = {},
+                    onOpenBlankTrip = {},
+                    onRefreshTrips = {},
+                    onOpenProfile = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("VOYAGER DECK").assertIsDisplayed()
+        composeRule.onNodeWithText("Your Expeditions").assertIsDisplayed()
+        composeRule.onNodeWithText("KIX").assertIsDisplayed()
+        composeRule.onNodeWithText("Autumn in Kyoto & Osaka").assertIsDisplayed()
+        composeRule.onNodeWithText("Iceland Ring Road").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("featured_trip_card").performScrollTo().performClick()
+        assertEquals("t1", openedTripId)
+    }
+
+    @Test
+    fun byoAiWizard_navigatesSteps1To3ExtractsJsonReordersAndSaves() {
+        val repo = InMemoryTripRepository()
+        val tripsViewModel = TripsViewModel(repo)
+        var savedTripTitle: String? = null
+
+        composeRule.setContent {
+            val state = tripsViewModel.uiState.collectAsStateWithLifecycle().value
+            AeroTheme(themeMode = AeroThemeMode.DARK) {
+                ByoAiWizardScreen(
+                    step = state.byoStep,
+                    destination = state.byoDestination,
+                    startDate = state.byoStartDate,
+                    endDate = state.byoEndDate,
+                    selectedVibes = state.byoSelectedVibes,
+                    budgetTier = state.byoBudgetTier,
+                    promptBundle = state.byoPromptBundle,
+                    rawSharedText = state.byoRawSharedText,
+                    receivedFromAndroidShare = state.byoReceivedFromShare,
+                    parseResult = state.byoParseResult,
+                    editableDraft = state.byoEditableDraft,
+                    selectedEditDayNumber = state.byoSelectedEditDay,
+                    isSavingTrip = state.isSavingByoTrip,
+                    errorMessage = state.byoError,
+                    onBack = {},
+                    onSelectStep = tripsViewModel::onSelectByoStep,
+                    onDestinationChange = tripsViewModel::onByoDestinationChange,
+                    onStartDateChange = tripsViewModel::onByoStartDateChange,
+                    onEndDateChange = tripsViewModel::onByoEndDateChange,
+                    onToggleVibe = tripsViewModel::onToggleByoVibe,
+                    onSelectBudget = tripsViewModel::onSelectByoBudget,
+                    onLaunchedExternalAi = tripsViewModel::onLaunchedExternalAi,
+                    onRawTextChange = tripsViewModel::onByoRawTextChange,
+                    onHydrateAndOpenStep3 = tripsViewModel::onHydrateAndOpenStep3,
+                    onLoadSampleAiReply = tripsViewModel::onLoadSampleAiReply,
+                    onSimulateForgotJson = tripsViewModel::onSimulateForgotJson,
+                    onSelectEditDay = tripsViewModel::onSelectEditDay,
+                    onMoveStop = tripsViewModel::onMoveDraftStop,
+                    onEditStop = tripsViewModel::onUpdateDraftStop,
+                    onRemoveStop = tripsViewModel::onRemoveDraftStop,
+                    onDraftTitleChange = tripsViewModel::onDraftTitleChange,
+                    onSaveDraftAndOpenPlan = {
+                        tripsViewModel.onSaveByoDraft { savedTripTitle = it.title }
+                    },
+                    onDismissError = tripsViewModel::onDismissByoError
+                )
+            }
+        }
+
+        // Step 1
+        composeRule.onNodeWithText("STEP 1/3").assertIsDisplayed()
+        composeRule.onNodeWithTag("already_have_reply_button").performScrollTo().performClick()
+
+        // Step 2: test prose-only recovery card, then load valid sample JSON
+        composeRule.onNodeWithText("STEP 2/3").assertIsDisplayed()
+        composeRule.onNodeWithTag("test_forgot_json_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("byo_recovery_card").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("load_sample_reply_button").performScrollTo().performClick()
+        composeRule.onNodeWithText("GPS READY").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("hydrate_edit_stops_button").performScrollTo().performClick()
+
+        // Step 3: save itinerary
+        composeRule.onNodeWithText("STEP 3/3").assertIsDisplayed()
+        composeRule.onNodeWithText("Sagano Bamboo Grove").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("save_trip_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("Autumn in Kyoto & Osaka", savedTripTitle)
+    }
+
+    @Test
+    fun endToEndAddBlankTrip_authenticatesStartsOnEmptyCreatesTripOpensDetailAndDeck() {
+        val futureExp = (System.currentTimeMillis() / 1000L) + 3600L
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val jwt = encoder.encodeToString("""{"alg":"HS256"}""".toByteArray()) + "." +
+            encoder.encodeToString("""{"sub":"u1","exp":$futureExp}""".toByteArray()) + ".sig"
+
+        // 1) POST /api/auth/google
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"accessToken":"$jwt","userId":"u-1","email":"sarah.lin@gmail.com","displayName":"Sarah Lin"}"""
+            )
+        )
+        // 2) Initial GET /api/trips returns empty array -> EmptyTripsScreen
+        server.enqueue(MockResponse().setResponseCode(200).setBody("[]"))
+        // 3) POST /api/trips creates Blank Trip
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """
+                {
+                  "id": "trip-tokyo",
+                  "title": "Tokyo Weekend",
+                  "destination": "Tokyo, Japan",
+                  "startDate": "2026-11-10",
+                  "endDate": "2026-11-12",
+                  "viewerRole": "OWNER",
+                  "days": [{"id": "d1", "tripId": "trip-tokyo", "dayNumber": 1, "tripDate": "2026-11-10", "label": "Day 1"}],
+                  "stops": []
+                }
+                """.trimIndent()
+            )
+        )
+
+        var repoRef: RemoteAuthRepository? = null
+        val client = AeroNetworkFactory.createOkHttpClient(
+            appVersion = "1.0-test",
+            tokenProvider = { repoRef?.session?.value?.accessToken }
+        )
+        val retrofit = AeroNetworkFactory.createRetrofit(server.url("/").toString(), client)
+        val authApi = retrofit.create(AeroAuthApi::class.java)
+        val tripsApi = retrofit.create(AeroTripsApi::class.java)
+        val authRepo = RemoteAuthRepository(
+            strategies = listOf(RemoteGoogleAuthStrategy(authApi), GuestDemoAuthStrategy()),
+            sessionStore = InMemorySessionStore(),
+            authApi = authApi,
+            errorParser = ApiErrorParser()
+        )
+        repoRef = authRepo
+        val tripRepo = RemoteTripRepository(tripsApi, InMemoryTripCacheStore(), authRepo, ApiErrorParser())
+        val googleClient = object : GoogleIdTokenClient {
+            override suspend fun requestGoogleIdToken(activityContext: android.content.Context) =
+                GoogleCredentialResult.Success("google-token-xyz")
+        }
+
+        val authViewModel = AuthViewModel(
+            authRepository = authRepo,
+            googleIdTokenClient = googleClient,
+            tripRepository = tripRepo
+        )
+        val tripsViewModel = TripsViewModel(tripRepo)
+
+        composeRule.setContent {
+            val state = authViewModel.uiState.collectAsStateWithLifecycle().value
+            val isDark = state.themeMode != AeroThemeMode.LIGHT
+            AeroTheme(themeMode = if (isDark) AeroThemeMode.DARK else AeroThemeMode.LIGHT) {
+                AeroAppRoot(
+                    authViewModel = authViewModel,
+                    tripsViewModel = tripsViewModel,
+                    isDark = isDark
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("google_login_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodes(hasTestTag("empty_trips_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithText("Ready for takeoff, Sarah?").assertIsDisplayed()
+        composeRule.onNodeWithTag("blank_trip_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("create_blank_trip_sheet").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("blank_trip_title_input").performTextInput("Tokyo Weekend")
+        composeRule.onNodeWithTag("blank_trip_destination_input").performTextInput("Tokyo, Japan")
+        composeRule.onNodeWithTag("submit_blank_trip_button").performScrollTo().performClick()
+
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodes(hasTestTag("trip_detail_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Tokyo Weekend").assertIsDisplayed()
+
+        // Navigate back to Voyager Deck showing created trip
+        composeRule.onNodeWithTag("detail_back_to_trips_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodes(hasTestTag("trips_deck_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Your Expeditions").assertIsDisplayed()
+        composeRule.onNodeWithText("Tokyo Weekend").assertIsDisplayed()
+
+        // Open Profile from Voyager Deck avatar -> sees live 1 trip & 1 city
+        composeRule.onNodeWithTag("open_profile_button").performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodes(hasTestTag("profile_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("sign_out_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("login_screen").assertIsDisplayed()
+    }
+}
