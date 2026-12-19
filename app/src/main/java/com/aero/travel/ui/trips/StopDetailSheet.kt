@@ -18,13 +18,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -58,6 +56,8 @@ import com.aero.travel.domain.trips.AddStopInput
 import com.aero.travel.domain.trips.TripDay
 import com.aero.travel.domain.trips.TripStop
 import com.aero.travel.domain.trips.TripStopType
+import com.aero.travel.ui.components.AeroActionMenuItem
+import com.aero.travel.ui.components.AeroActionPopoverMenu
 import com.aero.travel.ui.components.AeroFeedbackBanner
 import com.aero.travel.ui.components.AeroGlassCard
 import com.aero.travel.ui.components.AeroGradientButton
@@ -284,8 +284,45 @@ private fun StopDetailHeader(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box {
+        val menuItems = buildList {
+            add(
+                AeroActionMenuItem(
+                    label = "Edit Stop Details",
+                    icon = Icons.Rounded.Edit,
+                    isHighlighted = true,
+                    testTag = "sheet_menu_edit_details",
+                    onClick = onEditClick
+                )
+            )
+            add(
+                AeroActionMenuItem(
+                    label = "Reorder in Day $dayNumber",
+                    icon = Icons.Rounded.SwapVert,
+                    testTag = "sheet_menu_reorder",
+                    onClick = onStartReorder
+                )
+            )
+            if (moveTargetDay != null) {
+                add(
+                    AeroActionMenuItem(
+                        label = "Move to Day ${moveTargetDay.dayNumber}",
+                        icon = Icons.AutoMirrored.Rounded.ArrowForward,
+                        testTag = "sheet_menu_move_day",
+                        onClick = { onMoveToDay(moveTargetDay) }
+                    )
+                )
+            }
+            add(
+                AeroActionMenuItem(
+                    label = "Delete Stop",
+                    isDestructive = true,
+                    testTag = "sheet_menu_delete",
+                    onClick = onDeleteClick
+                )
+            )
+        }
+        Box {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HeaderActionTile(
                     icon = Icons.Rounded.MoreHoriz,
                     contentDescription = "Stop Actions",
@@ -293,45 +330,18 @@ private fun StopDetailHeader(
                     onClick = { menuExpanded = true },
                     testTag = "stop_detail_ellipsis_button"
                 )
-                DropdownMenu(
-                    expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    containerColor = palette.cardSurface
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Edit Stop Details", color = palette.accent, fontWeight = FontWeight.Bold) },
-                        leadingIcon = { Icon(Icons.Rounded.Edit, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp)) },
-                        onClick = { menuExpanded = false; onEditClick() },
-                        modifier = Modifier.testTag("sheet_menu_edit_details")
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Reorder in Day $dayNumber", color = palette.primaryText) },
-                        leadingIcon = { Icon(Icons.Rounded.SwapVert, contentDescription = null, tint = palette.primaryText, modifier = Modifier.size(18.dp)) },
-                        onClick = { menuExpanded = false; onStartReorder() },
-                        modifier = Modifier.testTag("sheet_menu_reorder")
-                    )
-                    if (moveTargetDay != null) {
-                        DropdownMenuItem(
-                            text = { Text("→ Move to Day ${moveTargetDay.dayNumber}", color = palette.primaryText) },
-                            onClick = { menuExpanded = false; onMoveToDay(moveTargetDay) },
-                            modifier = Modifier.testTag("sheet_menu_move_day")
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text("Delete Stop", color = palette.error, fontWeight = FontWeight.SemiBold) },
-                        leadingIcon = { Icon(Icons.Rounded.DeleteOutline, contentDescription = null, tint = palette.error, modifier = Modifier.size(18.dp)) },
-                        onClick = { menuExpanded = false; onDeleteClick() },
-                        modifier = Modifier.testTag("sheet_menu_delete")
-                    )
-                }
+                HeaderActionTile(
+                    icon = Icons.Rounded.Close,
+                    contentDescription = "Close",
+                    enabled = !isMutating,
+                    onClick = onClose,
+                    testTag = "stop_detail_close_button"
+                )
             }
-
-            HeaderActionTile(
-                icon = Icons.Rounded.Close,
-                contentDescription = "Close",
-                enabled = !isMutating,
-                onClick = onClose,
-                testTag = "stop_detail_close_button"
+            AeroActionPopoverMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                items = menuItems
             )
         }
     }

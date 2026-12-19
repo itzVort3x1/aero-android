@@ -412,6 +412,11 @@ class AddTripScreensTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("stop_detail_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("stop_detail_ellipsis_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("aero_action_popover_menu").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit Stop Details").assertIsDisplayed()
+        composeRule.onNodeWithText("Reorder in Day 1").assertIsDisplayed()
+        composeRule.onNodeWithText("Move to Day 2").assertIsDisplayed()
+        composeRule.onNodeWithText("Delete Stop").assertIsDisplayed()
         composeRule.onNodeWithTag("sheet_menu_edit_details").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("add_stop_sheet").assertIsDisplayed()
@@ -515,5 +520,53 @@ class AddTripScreensTest {
         composeRule.onNodeWithTag("vault_tab_votes").performClick()
         composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Shrine Route Vote?").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun stopDetailSheet_ellipsisPopoverFollowsLightThemeAndMeets44dpRowTargets() {
+        val repo = InMemoryTripRepository()
+        val viewModel = TripsViewModel(repo)
+        viewModel.onCloneSampleRoute(SampleRouteCatalog.templates().first()) {}
+        val sampleDetail = viewModel.uiState.value.activeTripDetail!!
+        val day1 = sampleDetail.days.first()
+        val day2 = sampleDetail.days[1]
+        val firstStop = sampleDetail.stops.first { it.dayId == day1.id }
+
+        composeRule.setContent {
+            AeroTheme(themeMode = AeroThemeMode.LIGHT) {
+                StopDetailSheet(
+                    stop = firstStop,
+                    day = day1,
+                    days = sampleDetail.days,
+                    tripDestination = sampleDetail.destination,
+                    moveTargetDay = day2,
+                    isEditMode = false,
+                    isMutating = false,
+                    onDismiss = {},
+                    onEditClick = {},
+                    onBackToDetail = {},
+                    onStartReorder = {},
+                    onMoveToDay = {},
+                    onDeleteClick = {},
+                    onSaveEdit = { _, _, _ -> },
+                    onOpenMap = {},
+                    onShowQr = {},
+                    onOpenPhotos = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("stop_detail_ellipsis_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("aero_action_popover_menu").assertIsDisplayed()
+        listOf(
+            "sheet_menu_edit_details",
+            "sheet_menu_reorder",
+            "sheet_menu_move_day",
+            "sheet_menu_delete"
+        ).forEach { tag ->
+            composeRule.onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assertHeightIsAtLeast(44.dp)
+        }
     }
 }
