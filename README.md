@@ -7,7 +7,6 @@ Native Kotlin + Jetpack Compose (Material 3) client for the **AERO Travel Planne
 - **Backend URL:** `https://aero-backend-muy9.onrender.com/` (override via `-PAERO_API_BASE_URL=...`)
 - **Google Sign-In:** Jetpack Credential Manager (`GetSignInWithGoogleOption`) requests a Google ID Token for `BuildConfig.GOOGLE_WEB_CLIENT_ID` and exchanges it via `POST /api/auth/google`.
 - **Encrypted Session Persistence:** Returned 7-day AERO JWTs are encrypted at rest via `AndroidKeyStore` (`AES/GCM/NoPadding`) in `AndroidKeystoreSessionStore` and restored automatically on cold launch.
-- **Google Cloud Console Android OAuth Requirement:** Register an Android OAuth 2.0 client in the same Google Cloud project (`454321562817`) with package name `com.aero.travel` and your signing SHA-1 (debug keystore SHA-1: `03:DE:2A:8D:65:0B:EF:3A:15:BE:47:68:24:16:6E:5D:82:0B:00:C0`).
 
 ## Architecture & Extensibility
 
