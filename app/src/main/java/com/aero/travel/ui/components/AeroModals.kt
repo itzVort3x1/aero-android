@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,8 +55,10 @@ fun AeroModalSheetScaffold(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = AeroTheme.colors
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = { if (!isDismissLocked) onDismiss() },
+        sheetState = sheetState,
         containerColor = palette.cardSolid,
         contentColor = palette.primaryText,
         modifier = modifier.testTag(sheetTestTag)

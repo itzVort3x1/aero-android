@@ -1,7 +1,10 @@
 package com.aero.travel.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +35,8 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Density
@@ -94,17 +100,35 @@ class PerforatedTicketShape(
 }
 
 /**
- * Reusable frosted-glass container card with optional click handling.
+ * Reusable frosted-glass container card with optional click and long-press handling.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AeroGlassCard(
     modifier: Modifier = Modifier,
     shape: Shape = AeroTheme.shapes.card,
     borderColor: Color = AeroTheme.colors.border,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    if (onClick != null) {
+    val haptics = LocalHapticFeedback.current
+    val longClickColumnModifier = if (onLongClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        Modifier.combinedClickable(
+            interactionSource = interactionSource,
+            indication = null,
+            onClick = { onClick?.invoke() },
+            onLongClick = {
+                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLongClick()
+            }
+        )
+    } else {
+        Modifier
+    }
+
+    if (onClick != null && onLongClick == null) {
         Surface(
             onClick = onClick,
             modifier = modifier,
@@ -121,7 +145,7 @@ fun AeroGlassCard(
             color = AeroTheme.colors.cardSurface,
             border = BorderStroke(1.dp, borderColor)
         ) {
-            Column(content = content)
+            Column(modifier = longClickColumnModifier, content = content)
         }
     }
 }
@@ -293,6 +317,7 @@ fun AeroTicketCard(
     modifier: Modifier = Modifier,
     notchVerticalBias: Float = 0.68f,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
     stubContent: (@Composable ColumnScope.() -> Unit)? = null,
     bodyContent: @Composable ColumnScope.() -> Unit
 ) {
@@ -304,7 +329,8 @@ fun AeroTicketCard(
     AeroGlassCard(
         modifier = modifier.fillMaxWidth(),
         shape = shape,
-        onClick = onClick
+        onClick = onClick,
+        onLongClick = onLongClick
     ) {
         Column(
             modifier = Modifier

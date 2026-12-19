@@ -165,22 +165,57 @@ class TripsViewModelTest {
         assertNotNull(shareInfo)
         assertEquals(TripRole.COMMENTER, shareInfo?.role)
 
-        // Create poll directly on a non-food stop (ACTIVITY) to confirm category independence
+        // Edit existing non-food stop (ACTIVITY) into an Activity Group Poll while preserving metadata
         val plainActivityStop = viewModel.uiState.value.activeTripDetail!!.stops.first {
             it.stopType == TripStopType.ACTIVITY && it.groupPoll == null
         }
-        viewModel.onCreatePollForStop(
-            plainActivityStop.id,
-            GroupPoll(
-                question = "Afternoon Shrine Vote",
-                options = listOf(PollOption("A", "Tenryu-ji"), PollOption("B", "Ryoan-ji")),
-                selectedOptionId = "A"
-            )
-        )
+        val day = viewModel.uiState.value.activeTripDetail!!.days.first { it.id == plainActivityStop.dayId }
+        val editPollInput = validateAndBuildAddStopInput(
+            dayLabel = day.label,
+            selectedType = plainActivityStop.stopType,
+            enableGroupPoll = true,
+            title = plainActivityStop.title,
+            notes = plainActivityStop.notes.orEmpty(),
+            timeHhMm = plainActivityStop.formattedTimeHhMm(),
+            confirmation = plainActivityStop.confirmationCode.orEmpty(),
+            transitOriginCode = "",
+            transitDestCode = "",
+            transitCarrier = "",
+            pollQuestion = "Afternoon Shrine Vote",
+            optionALabel = "Tenryu-ji",
+            optionBLabel = "Ryoan-ji",
+            optionCLabel = "",
+            existingDistrictLabel = plainActivityStop.districtLabel,
+            weatherLabel = plainActivityStop.weatherLabel
+        ).getOrThrow()
+        viewModel.onEditStop(plainActivityStop, day.tripDate, editPollInput)
         runCurrent()
         val converted = viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == plainActivityStop.id }
         assertEquals(TripStopType.ACTIVITY, converted.stopType)
         assertEquals("Afternoon Shrine Vote", converted.groupPoll?.question)
+        assertEquals(plainActivityStop.weatherLabel, converted.weatherLabel)
+        assertEquals(plainActivityStop.photoTimestamps, converted.photoTimestamps)
+
+        // Editing an existing poll preserves option baseVotes and selectedOptionId
+        val editedPollInput = validateAndBuildAddStopInput(
+            dayLabel = day.label,
+            selectedType = afterOption.let { pollStop.stopType },
+            enableGroupPoll = true,
+            title = "",
+            notes = "Updated notes",
+            timeHhMm = "12:45",
+            confirmation = "",
+            transitOriginCode = "",
+            transitDestCode = "",
+            transitCarrier = "",
+            pollQuestion = "Updated Lunch Consensus",
+            optionALabel = "Yoshimura River Soba",
+            optionBLabel = "Shoraian Tofu Kaiseki",
+            optionCLabel = "Gion Matcha Cafe",
+            existingPoll = afterOption
+        ).getOrThrow()
+        assertEquals(2, editedPollInput.groupPoll?.options?.get(0)?.baseVotes)
+        assertEquals("B", editedPollInput.groupPoll?.selectedOptionId)
     }
 
     @Test

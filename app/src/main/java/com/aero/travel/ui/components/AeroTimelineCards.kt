@@ -20,15 +20,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.HowToVote
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.QrCode2
 import androidx.compose.material.icons.rounded.Train
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,26 +55,83 @@ import com.aero.travel.domain.trips.TransitStopMeta
 import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 
+/**
+ * Compact `⋮` ellipsis overflow menu shared by every timeline card to keep card surfaces
+ * uncluttered while offering Edit (including Group Poll toggle) and Delete actions.
+ */
 @Composable
-internal fun AeroStopDeleteIconButton(
-    contentDescription: String,
+internal fun AeroStopOverflowMenuButton(
     enabled: Boolean,
-    onClick: () -> Unit,
-    testTag: String
+    onEditClick: (() -> Unit)?,
+    onDeleteClick: (() -> Unit)?,
+    menuTestTag: String,
+    editTestTag: String,
+    deleteTestTag: String,
+    editLabel: String = "Edit Stop",
+    deleteLabel: String = "Delete Stop"
 ) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier
-            .size(30.dp)
-            .testTag(testTag)
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.DeleteOutline,
-            contentDescription = contentDescription,
-            tint = AeroTheme.colors.mutedText,
-            modifier = Modifier.size(16.dp)
-        )
+    if (onEditClick == null && onDeleteClick == null) return
+    val palette = AeroTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+
+    Box {
+        IconButton(
+            onClick = { expanded = true },
+            enabled = enabled,
+            modifier = Modifier
+                .size(34.dp)
+                .testTag(menuTestTag)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.MoreVert,
+                contentDescription = "Stop actions",
+                tint = palette.mutedText,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            containerColor = palette.cardSolid
+        ) {
+            if (onEditClick != null) {
+                DropdownMenuItem(
+                    text = { Text(editLabel, color = palette.primaryText) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onEditClick()
+                    },
+                    modifier = Modifier.testTag(editTestTag)
+                )
+            }
+            if (onDeleteClick != null) {
+                DropdownMenuItem(
+                    text = { Text(deleteLabel, color = palette.error) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = null,
+                            tint = palette.error,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onDeleteClick()
+                    },
+                    modifier = Modifier.testTag(deleteTestTag)
+                )
+            }
+        }
     }
 }
 
@@ -129,44 +193,9 @@ fun AeroTimelineSpineItem(
     }
 }
 
-@Composable
-internal fun AeroStartPollPill(
-    accentColor: Color,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
-        color = accentColor.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.50f)),
-        modifier = modifier
-            .defaultMinSize(minHeight = 36.dp)
-            .testTag(testTag)
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.HowToVote,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(14.dp)
-            )
-            Text(
-                text = "+ Poll",
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                color = accentColor
-            )
-        }
-    }
-}
-
 /**
- * Perforated ticket card rendered on the timeline for rail/flight/transit stops with a 1-tap Show QR action.
+ * Perforated ticket card rendered on the timeline for rail/flight/transit stops with a 1-tap Show QR action
+ * and ellipsis menu / long-press editing.
  */
 @Composable
 fun AeroTimelineRailCard(
@@ -175,11 +204,12 @@ fun AeroTimelineRailCard(
     confirmationCode: String?,
     isMutating: Boolean,
     onShowQrClick: () -> Unit,
+    onEditClick: (() -> Unit)?,
     onDeleteClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    onStartPoll: (() -> Unit)? = null,
     showQrTestTag: String = "show_qr_button",
-    startPollTestTag: String = "start_poll_button",
+    menuTestTag: String = "stop_menu_button",
+    editTestTag: String = "edit_stop_button",
     deleteTestTag: String = "delete_stop_button"
 ) {
     val palette = AeroTheme.colors
@@ -187,6 +217,7 @@ fun AeroTimelineRailCard(
 
     AeroTicketCard(
         modifier = modifier,
+        onLongClick = if (!isMutating) onEditClick else null,
         stubContent = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -202,45 +233,33 @@ fun AeroTimelineRailCard(
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Surface(
+                    onClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onShowQrClick()
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    color = palette.glow,
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .testTag(showQrTestTag)
                 ) {
-                    if (onStartPoll != null) {
-                        AeroStartPollPill(
-                            accentColor = palette.accent,
-                            onClick = onStartPoll,
-                            testTag = startPollTestTag
-                        )
-                    }
-                    Surface(
-                        onClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onShowQrClick()
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        color = palette.glow,
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 36.dp)
-                            .testTag(showQrTestTag)
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.QrCode2,
-                                contentDescription = null,
-                                tint = palette.success,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Text(
-                                text = if (transit.offlineQrReady) "✓ Show QR" else "Show QR",
-                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                                color = palette.success
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.QrCode2,
+                            contentDescription = null,
+                            tint = palette.success,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Text(
+                            text = if (transit.offlineQrReady) "✓ Show QR" else "Show QR",
+                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                            color = palette.success
+                        )
                     }
                 }
             }
@@ -265,14 +284,14 @@ fun AeroTimelineRailCard(
                 if (!confirmationCode.isNullOrBlank()) {
                     AeroTelemetryTag(text = "#$confirmationCode")
                 }
-                if (onDeleteClick != null) {
-                    AeroStopDeleteIconButton(
-                        contentDescription = "Remove transit pass",
-                        enabled = !isMutating,
-                        onClick = onDeleteClick,
-                        testTag = deleteTestTag
-                    )
-                }
+                AeroStopOverflowMenuButton(
+                    enabled = !isMutating,
+                    onEditClick = onEditClick,
+                    onDeleteClick = onDeleteClick,
+                    menuTestTag = menuTestTag,
+                    editTestTag = editTestTag,
+                    deleteTestTag = deleteTestTag
+                )
             }
         }
 
@@ -317,7 +336,8 @@ fun AeroTimelineRailCard(
 }
 
 /**
- * Activity / hotel / plain-food timeline card with district weather & optional EXIF photo preview strip.
+ * Activity / hotel / food timeline card with district weather, optional EXIF photo preview strip,
+ * and ellipsis menu / long-press editing.
  */
 @Composable
 fun AeroTimelineStopCard(
@@ -330,18 +350,20 @@ fun AeroTimelineStopCard(
     photoTimestamps: List<String>,
     exifExtraCount: Int,
     isMutating: Boolean,
-    onStartPoll: (() -> Unit)?,
+    onEditClick: (() -> Unit)?,
     onPhotoStripClick: (() -> Unit)?,
     onDeleteClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    deleteTestTag: String = "delete_stop_button",
-    startPollTestTag: String = "start_poll_button"
+    menuTestTag: String = "stop_menu_button",
+    editTestTag: String = "edit_stop_button",
+    deleteTestTag: String = "delete_stop_button"
 ) {
     val palette = AeroTheme.colors
 
     AeroGlassCard(
         modifier = modifier.fillMaxWidth(),
-        shape = AeroTheme.shapes.hero
+        shape = AeroTheme.shapes.hero,
+        onLongClick = if (!isMutating) onEditClick else null
     ) {
         Column(
             modifier = Modifier
@@ -375,14 +397,14 @@ fun AeroTimelineStopCard(
                     if (!confirmationCode.isNullOrBlank()) {
                         AeroTelemetryTag(text = "#$confirmationCode")
                     }
-                    if (onDeleteClick != null) {
-                        AeroStopDeleteIconButton(
-                            contentDescription = "Remove $title",
-                            enabled = !isMutating,
-                            onClick = onDeleteClick,
-                            testTag = deleteTestTag
-                        )
-                    }
+                    AeroStopOverflowMenuButton(
+                        enabled = !isMutating,
+                        onEditClick = onEditClick,
+                        onDeleteClick = onDeleteClick,
+                        menuTestTag = menuTestTag,
+                        editTestTag = editTestTag,
+                        deleteTestTag = deleteTestTag
+                    )
                 }
             }
 
@@ -406,14 +428,6 @@ fun AeroTimelineStopCard(
                     photoTimestamps = photoTimestamps,
                     exifExtraCount = exifExtraCount,
                     onClick = onPhotoStripClick
-                )
-            }
-
-            if (onStartPoll != null) {
-                AeroStartPollPill(
-                    accentColor = accentColor,
-                    onClick = onStartPoll,
-                    testTag = startPollTestTag
                 )
             }
         }

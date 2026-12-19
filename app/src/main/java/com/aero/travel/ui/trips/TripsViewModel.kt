@@ -495,19 +495,20 @@ class TripsViewModel(
         )
     }
 
-    fun onCreatePollForStop(stopId: String, poll: GroupPoll) {
+    fun onEditStop(stop: TripStop, dayDateIso: String, input: AddStopInput) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
-        val stop = currentTrip.stops.firstOrNull { it.id == stopId } ?: return
-        val day = currentTrip.days.firstOrNull { it.id == stop.dayId } ?: return
+        if (input.title.trim().isEmpty()) return
 
-        upsertPollOnStop(
+        saveStopMutation(
             trip = currentTrip,
-            stop = stop,
-            poll = poll,
-            titleOverride = poll.question,
-            districtOverride = day.label.uppercase(),
-            successMessage = "Group poll is live for voting",
-            failureFallback = "Could not start group poll."
+            dayId = stop.dayId,
+            dayDateIso = dayDateIso,
+            stopId = stop.id,
+            sortOrder = stop.sortOrder,
+            input = input,
+            selectedDayId = null,
+            successMessage = "Updated \"${input.title.trim()}\"",
+            failureFallback = "Failed to update stop."
         )
     }
 
@@ -526,21 +527,17 @@ class TripsViewModel(
             titleOverride = titleOverride,
             districtOverride = districtOverride
         )
-        executeStopMutation(
+        saveStopMutation(
             trip = trip,
+            dayId = day.id,
+            dayDateIso = day.tripDate,
+            stopId = stop.id,
+            sortOrder = stop.sortOrder,
+            input = input,
             selectedDayId = null,
             successMessage = successMessage,
             failureFallback = failureFallback
-        ) {
-            tripRepository.upsertStop(
-                tripId = trip.id,
-                dayId = day.id,
-                dayDateIso = day.tripDate,
-                stopId = stop.id,
-                input = input,
-                sortOrder = stop.sortOrder
-            )
-        }
+        )
     }
 
     fun onCreateShareLink(role: TripRole) {
@@ -578,19 +575,43 @@ class TripsViewModel(
         if (input.title.trim().isEmpty()) return
         val nextOrder = currentTrip.stops.count { it.dayId == dayId }
 
-        executeStopMutation(
+        saveStopMutation(
             trip = currentTrip,
+            dayId = dayId,
+            dayDateIso = dayDateIso,
+            stopId = null,
+            sortOrder = nextOrder,
+            input = input,
             selectedDayId = dayId,
             successMessage = "Added \"${input.title.trim()}\" to schedule",
             failureFallback = "Failed to add stop."
+        )
+    }
+
+    private fun saveStopMutation(
+        trip: TripDetail,
+        dayId: String,
+        dayDateIso: String,
+        stopId: String?,
+        sortOrder: Int,
+        input: AddStopInput,
+        selectedDayId: String?,
+        successMessage: String?,
+        failureFallback: String
+    ) {
+        executeStopMutation(
+            trip = trip,
+            selectedDayId = selectedDayId,
+            successMessage = successMessage,
+            failureFallback = failureFallback
         ) {
             tripRepository.upsertStop(
-                tripId = currentTrip.id,
+                tripId = trip.id,
                 dayId = dayId,
                 dayDateIso = dayDateIso,
-                stopId = null,
+                stopId = stopId,
                 input = input,
-                sortOrder = nextOrder
+                sortOrder = sortOrder
             )
         }
     }

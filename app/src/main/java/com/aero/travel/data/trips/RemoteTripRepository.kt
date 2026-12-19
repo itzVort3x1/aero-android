@@ -227,12 +227,17 @@ class RemoteTripRepository(
         sortOrder: Int
     ): Result<TripDetail> = executeGuarded {
         val resolvedStopId = stopId ?: UUID.randomUUID().toString()
+        val existingStop = stopId?.let { id ->
+            cacheStore.loadSnapshot().details[tripId]?.toDomain()?.stops?.firstOrNull { it.id == id }
+        }
         val encodedNotes = StopRichMetadataCodec.encode(
             visibleNotes = input.notes,
             groupPoll = input.groupPoll,
             transitMeta = input.transitMeta,
-            districtLabel = input.districtLabel,
-            weatherLabel = input.weatherLabel,
+            districtLabel = input.districtLabel ?: existingStop?.districtLabel,
+            weatherLabel = input.weatherLabel ?: existingStop?.weatherLabel,
+            photoTimestamps = existingStop?.photoTimestamps.orEmpty(),
+            exifExtraCount = existingStop?.exifExtraCount ?: 0,
             fallbackConfirmationCode = input.confirmationCode
         )
         if (input.groupPoll?.selectedOptionId != null) {
@@ -246,7 +251,10 @@ class RemoteTripRepository(
             stopType = input.stopType.code,
             title = input.title.trim(),
             notes = encodedNotes,
-            startTime = formatInstantIso(dayDateIso, input.timeHhMm),
+            startTime = formatInstantIso(dayDateIso, input.timeHhMm) ?: existingStop?.startTimeIso,
+            endTime = existingStop?.endTimeIso,
+            latitude = existingStop?.latitude,
+            longitude = existingStop?.longitude,
             confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
             sortOrder = sortOrder
         )

@@ -132,7 +132,7 @@ fun KyotoDemoPreviewScreen(
             ),
             onVotePoll = demoViewModel::onVotePoll,
             onAddPollOption = demoViewModel::onAddPollOption,
-            onCreatePollForStop = demoViewModel::onCreatePollForStop,
+            onEditStop = demoViewModel::onEditStop,
             isGeneratingShareLink = state.isGeneratingShareLink,
             shareLinkInfo = state.shareLinkInfo,
             shareError = state.shareError,

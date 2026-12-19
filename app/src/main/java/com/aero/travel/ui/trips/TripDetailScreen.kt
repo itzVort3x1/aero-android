@@ -33,7 +33,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aero.travel.domain.trips.AddStopInput
-import com.aero.travel.domain.trips.GroupPoll
 import com.aero.travel.domain.trips.OnlineViewer
 import com.aero.travel.domain.trips.ShareLinkInfo
 import com.aero.travel.domain.trips.TransitStopMeta
@@ -89,7 +88,7 @@ fun TripDetailScreen(
     onlineViewers: List<OnlineViewer> = emptyList(),
     onVotePoll: (stopId: String, optionId: String) -> Unit = { _, _ -> },
     onAddPollOption: (stopId: String, optionLabel: String) -> Unit = { _, _ -> },
-    onCreatePollForStop: (stopId: String, poll: GroupPoll) -> Unit = { _, _ -> },
+    onEditStop: (stop: TripStop, dayDateIso: String, input: AddStopInput) -> Unit = { _, _, _ -> },
     isGeneratingShareLink: Boolean = false,
     shareLinkInfo: ShareLinkInfo? = null,
     shareError: String? = null,
@@ -102,9 +101,9 @@ fun TripDetailScreen(
 ) {
     var showAddStopSheet by remember { mutableStateOf(false) }
     var addStopInitialPollMode by remember { mutableStateOf(false) }
+    var editingStop by remember { mutableStateOf<TripStop?>(null) }
     var qrPreviewStop by remember { mutableStateOf<TripStop?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
-    var pollTargetToConvert by remember { mutableStateOf<TripStop?>(null) }
     var pollForAddOption by remember { mutableStateOf<TripStop?>(null) }
 
     val activeDayIndex = remember(trip.days, selectedDayId) {
@@ -168,38 +167,42 @@ fun TripDetailScreen(
                 showShareSheet = true
             },
             onOpenAddStopSheet = { pollMode ->
+                editingStop = null
                 addStopInitialPollMode = pollMode
                 showAddStopSheet = true
             },
             onShowQrPass = { qrPreviewStop = it },
             onRequestAddPollOption = { pollForAddOption = it },
-            onRequestConvertPoll = { pollTargetToConvert = it },
+            onRequestEditStop = { stop ->
+                addStopInitialPollMode = false
+                editingStop = stop
+            },
             modifier = modifier
         )
     }
 
-    if (showAddStopSheet && activeDay != null) {
+    val targetStop = editingStop
+    val sheetDay = targetStop?.let { stop -> trip.days.firstOrNull { it.id == stop.dayId } } ?: activeDay
+    if ((showAddStopSheet || targetStop != null) && sheetDay != null) {
         AddStopSheet(
             tripDestination = trip.destination,
-            day = activeDay,
+            day = sheetDay,
             initialPollMode = addStopInitialPollMode,
+            editingStop = targetStop,
             isSubmitting = isMutatingStop,
-            onDismiss = { showAddStopSheet = false },
-            onSubmit = { input ->
+            onDismiss = {
                 showAddStopSheet = false
-                onAddStop(activeDay.id, activeDay.tripDate, input)
-            }
-        )
-    }
-
-    pollTargetToConvert?.let { targetStop ->
-        StartGroupPollSheet(
-            stop = targetStop,
-            isSubmitting = isMutatingStop,
-            onDismiss = { pollTargetToConvert = null },
-            onLaunchPoll = { poll ->
-                pollTargetToConvert = null
-                onCreatePollForStop(targetStop.id, poll)
+                editingStop = null
+            },
+            onSubmit = { input ->
+                val stopToEdit = editingStop
+                showAddStopSheet = false
+                editingStop = null
+                if (stopToEdit != null) {
+                    onEditStop(stopToEdit, sheetDay.tripDate, input)
+                } else {
+                    onAddStop(sheetDay.id, sheetDay.tripDate, input)
+                }
             }
         )
     }
@@ -257,7 +260,7 @@ private fun PlanTimelineScaffold(
     onOpenAddStopSheet: (pollMode: Boolean) -> Unit,
     onShowQrPass: (TripStop) -> Unit,
     onRequestAddPollOption: (TripStop) -> Unit,
-    onRequestConvertPoll: (TripStop) -> Unit,
+    onRequestEditStop: (TripStop) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val dayWeather = dayStops.firstNotNullOfOrNull { it.weatherLabel }
@@ -334,7 +337,7 @@ private fun PlanTimelineScaffold(
                         onVotePoll = onVotePoll,
                         onShowQrPass = onShowQrPass,
                         onAddPollOption = onRequestAddPollOption,
-                        onConvertToPoll = onRequestConvertPoll,
+                        onEditStop = onRequestEditStop,
                         onPhotoStripClick = { onSelectWorkspaceTab(AeroWorkspaceTab.LIVE) },
                         onDeleteStop = onDeleteStop
                     )
@@ -465,7 +468,7 @@ private fun TimelineStopRow(
     onVotePoll: (String, String) -> Unit,
     onShowQrPass: (TripStop) -> Unit,
     onAddPollOption: (TripStop) -> Unit,
-    onConvertToPoll: (TripStop) -> Unit,
+    onEditStop: (TripStop) -> Unit,
     onPhotoStripClick: () -> Unit,
     onDeleteStop: (String) -> Unit
 ) {
@@ -485,8 +488,11 @@ private fun TimelineStopRow(
                     isMutating = isMutating,
                     onVoteOption = { optionId -> onVotePoll(stop.id, optionId) },
                     onAddOptionClick = { onAddPollOption(stop) },
+                    onEditClick = { onEditStop(stop) },
                     onDeleteClick = { onDeleteStop(stop.id) },
                     stopIdTagPrefix = "poll_${stop.id}",
+                    menuTestTag = "stop_menu_${stop.id}",
+                    editTestTag = "edit_stop_${stop.id}",
                     deleteTestTag = "delete_stop_${stop.id}",
                     modifier = Modifier.testTag("trip_stop_card_${stop.id}")
                 )
@@ -508,10 +514,11 @@ private fun TimelineStopRow(
                     confirmationCode = stop.confirmationCode,
                     isMutating = isMutating,
                     onShowQrClick = { onShowQrPass(stop) },
+                    onEditClick = { onEditStop(stop) },
                     onDeleteClick = { onDeleteStop(stop.id) },
-                    onStartPoll = { onConvertToPoll(stop) },
                     showQrTestTag = "show_qr_${stop.id}",
-                    startPollTestTag = "start_poll_${stop.id}",
+                    menuTestTag = "stop_menu_${stop.id}",
+                    editTestTag = "edit_stop_${stop.id}",
                     deleteTestTag = "delete_stop_${stop.id}",
                     modifier = Modifier.testTag("trip_stop_card_${stop.id}")
                 )
@@ -530,11 +537,12 @@ private fun TimelineStopRow(
                     photoTimestamps = stop.photoTimestamps,
                     exifExtraCount = stop.exifExtraCount,
                     isMutating = isMutating,
-                    onStartPoll = { onConvertToPoll(stop) },
+                    onEditClick = { onEditStop(stop) },
                     onPhotoStripClick = onPhotoStripClick,
                     onDeleteClick = { onDeleteStop(stop.id) },
+                    menuTestTag = "stop_menu_${stop.id}",
+                    editTestTag = "edit_stop_${stop.id}",
                     deleteTestTag = "delete_stop_${stop.id}",
-                    startPollTestTag = "start_poll_${stop.id}",
                     modifier = Modifier.testTag("trip_stop_card_${stop.id}")
                 )
             }

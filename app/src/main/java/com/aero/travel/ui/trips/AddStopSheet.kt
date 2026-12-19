@@ -30,6 +30,7 @@ import com.aero.travel.domain.trips.PollOption
 import com.aero.travel.domain.trips.TransitStopMeta
 import com.aero.travel.domain.trips.TripAirportLookup
 import com.aero.travel.domain.trips.TripDay
+import com.aero.travel.domain.trips.TripStop
 import com.aero.travel.domain.trips.TripStopType
 import com.aero.travel.ui.components.AeroGlassCard
 import com.aero.travel.ui.components.AeroGradientButton
@@ -60,8 +61,12 @@ internal fun validateAndBuildAddStopInput(
     pollQuestion: String,
     optionALabel: String,
     optionBLabel: String,
-    optionCLabel: String
+    optionCLabel: String,
+    existingPoll: GroupPoll? = null,
+    existingDistrictLabel: String? = null,
+    weatherLabel: String? = null
 ): Result<AddStopInput> {
+    val resolvedDistrict = existingDistrictLabel?.ifBlank { null } ?: dayLabel.uppercase()
     val transitMeta = if (selectedType == TripStopType.TRANSIT) {
         TransitStopMeta(
             badgeLabel = "RAIL PASS",
@@ -82,7 +87,8 @@ internal fun validateAndBuildAddStopInput(
             question = pollQuestion,
             optionALabel = optionALabel,
             optionBLabel = optionBLabel,
-            optionCLabel = optionCLabel
+            optionCLabel = optionCLabel,
+            existingPoll = existingPoll
         ).getOrElse { return Result.failure(it) }
 
         return Result.success(
@@ -94,7 +100,8 @@ internal fun validateAndBuildAddStopInput(
                 confirmationCode = confirmation,
                 groupPoll = poll,
                 transitMeta = transitMeta,
-                districtLabel = dayLabel.uppercase()
+                districtLabel = resolvedDistrict,
+                weatherLabel = weatherLabel
             )
         )
     }
@@ -112,7 +119,8 @@ internal fun validateAndBuildAddStopInput(
             timeHhMm = timeHhMm,
             confirmationCode = confirmation,
             transitMeta = transitMeta,
-            districtLabel = dayLabel.uppercase()
+            districtLabel = resolvedDistrict,
+            weatherLabel = weatherLabel
         )
     )
 }
@@ -121,7 +129,8 @@ private fun buildValidatedGroupPoll(
     question: String,
     optionALabel: String,
     optionBLabel: String,
-    optionCLabel: String
+    optionCLabel: String,
+    existingPoll: GroupPoll? = null
 ): Result<GroupPoll> {
     val cleanQuestion = question.trim()
     val optA = optionALabel.trim()
@@ -132,19 +141,25 @@ private fun buildValidatedGroupPoll(
         optA.isEmpty() || optB.isEmpty() ->
             Result.failure(IllegalArgumentException("Enter at least Option A and Option B."))
         else -> {
+            val baseVotesById = existingPoll?.options?.associate { it.id to it.baseVotes }.orEmpty()
             val options = buildList {
-                add(PollOption("A", optA, baseVotes = 0))
-                add(PollOption("B", optB, baseVotes = 0))
-                if (optC.isNotEmpty()) add(PollOption("C", optC, baseVotes = 0))
+                add(PollOption("A", optA, baseVotes = baseVotesById["A"] ?: 0))
+                add(PollOption("B", optB, baseVotes = baseVotesById["B"] ?: 0))
+                if (optC.isNotEmpty()) {
+                    add(PollOption("C", optC, baseVotes = baseVotesById["C"] ?: 0))
+                }
+                // Preserve any extra options (>3) added inline via + Option when editing
+                existingPoll?.options?.drop(3)?.let { addAll(it) }
             }
-            Result.success(GroupPoll(question = cleanQuestion, options = options, selectedOptionId = "A"))
+            val selectedId = existingPoll?.selectedOptionId?.takeIf { id -> options.any { it.id == id } } ?: "A"
+            Result.success(GroupPoll(question = cleanQuestion, options = options, selectedOptionId = selectedId))
         }
     }
 }
 
 /**
- * Scrollable sheet for adding any itinerary stop category, with a universal Group Poll toggle
- * that works across Activity, Food, Hotel, and Transit stops.
+ * Scrollable sheet for creating or editing any itinerary stop category, with a universal Group Poll
+ * toggle that works across Activity, Food, Hotel, and Transit stops.
  */
 @Composable
 fun AddStopSheet(
@@ -152,39 +167,75 @@ fun AddStopSheet(
     day: TripDay,
     initialPollMode: Boolean = false,
     initialCategory: TripStopType = TripStopType.ACTIVITY,
+    editingStop: TripStop? = null,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
     onSubmit: (AddStopInput) -> Unit
 ) {
     val fieldColors = aeroOutlinedTextFieldColors()
-    var selectedType by remember(initialCategory) { mutableStateOf(initialCategory) }
-    var enableGroupPoll by remember(initialPollMode) { mutableStateOf(initialPollMode) }
+    val isEditMode = editingStop != null
+    val stateKey = editingStop?.id ?: "new"
+    val existingPoll = editingStop?.groupPoll
+
+    var selectedType by remember(stateKey, initialCategory) {
+        mutableStateOf(editingStop?.stopType ?: initialCategory)
+    }
+    var enableGroupPoll by remember(stateKey, initialPollMode) {
+        mutableStateOf(existingPoll != null || initialPollMode)
+    }
     val categorySpec = selectedType.visualSpec()
     val categoryAccent = selectedType.accentColor()
 
-    var title by remember { mutableStateOf("") }
-    var notes by remember { mutableStateOf("") }
-    var timeHhMm by remember(initialCategory) { mutableStateOf(categorySpec.defaultTimeHhMm) }
-    var timeEditedByUser by remember { mutableStateOf(false) }
-    var confirmation by remember { mutableStateOf("") }
-    var transitOriginCode by remember { mutableStateOf(TripAirportLookup.codeFor(tripDestination)) }
-    var transitDestCode by remember { mutableStateOf("KYT") }
-    var transitCarrier by remember { mutableStateOf("EXPRESS • 45M") }
+    var title by remember(stateKey) {
+        mutableStateOf(
+            if (editingStop != null && existingPoll == null) editingStop.title
+            else existingPoll?.options?.firstOrNull()?.label.orEmpty()
+        )
+    }
+    var notes by remember(stateKey) { mutableStateOf(editingStop?.notes.orEmpty()) }
+    var timeHhMm by remember(stateKey, initialCategory) {
+        mutableStateOf(
+            editingStop?.formattedTimeHhMm(selectedType.visualSpec().defaultTimeHhMm)
+                ?: categorySpec.defaultTimeHhMm
+        )
+    }
+    var timeEditedByUser by remember(stateKey) { mutableStateOf(isEditMode) }
+    var confirmation by remember(stateKey) { mutableStateOf(editingStop?.confirmationCode.orEmpty()) }
+    var transitOriginCode by remember(stateKey) {
+        mutableStateOf(editingStop?.transitMeta?.originCode ?: TripAirportLookup.codeFor(tripDestination))
+    }
+    var transitDestCode by remember(stateKey) {
+        mutableStateOf(editingStop?.transitMeta?.destinationCode ?: "KYT")
+    }
+    var transitCarrier by remember(stateKey) {
+        mutableStateOf(editingStop?.transitMeta?.carrierLine ?: "EXPRESS • 45M")
+    }
 
-    var pollQuestion by remember { mutableStateOf("") }
-    var optionALabel by remember { mutableStateOf("") }
-    var optionBLabel by remember { mutableStateOf("") }
-    var optionCLabel by remember { mutableStateOf("") }
-    var localError by remember { mutableStateOf<String?>(null) }
+    var pollQuestion by remember(stateKey) { mutableStateOf(existingPoll?.question.orEmpty()) }
+    var optionALabel by remember(stateKey) { mutableStateOf(existingPoll?.options?.getOrNull(0)?.label.orEmpty()) }
+    var optionBLabel by remember(stateKey) { mutableStateOf(existingPoll?.options?.getOrNull(1)?.label.orEmpty()) }
+    var optionCLabel by remember(stateKey) { mutableStateOf(existingPoll?.options?.getOrNull(2)?.label.orEmpty()) }
+    var localError by remember(stateKey) { mutableStateOf<String?>(null) }
+
+    val eyebrowTag = if (enableGroupPoll) categorySpec.pollEyebrowTag else if (isEditMode) selectedType.displayLabel else day.tripDate
+    val sheetEyebrow = if (isEditMode) "EDIT • DAY ${day.dayNumber} • $eyebrowTag" else "DAY ${day.dayNumber} • $eyebrowTag"
+    val sheetTitle = when {
+        isEditMode && enableGroupPoll -> "Edit ${categorySpec.pollNoun} Poll"
+        isEditMode -> "Edit Stop"
+        enableGroupPoll -> "Create ${categorySpec.pollNoun} Poll"
+        else -> "Add Stop"
+    }
+    val submitLabel = when {
+        isEditMode && enableGroupPoll -> "Save ${categorySpec.pollNoun} Poll"
+        isEditMode -> "Update Stop"
+        enableGroupPoll -> "Launch ${categorySpec.pollNoun} Poll"
+        else -> "Save Stop"
+    }
 
     AeroModalSheetScaffold(
-        eyebrow = if (enableGroupPoll) {
-            "DAY ${day.dayNumber} • ${categorySpec.pollEyebrowTag}"
-        } else {
-            "DAY ${day.dayNumber} • ${day.tripDate}"
-        },
+        eyebrow = sheetEyebrow,
         eyebrowColor = if (enableGroupPoll) categoryAccent else AeroTheme.colors.accent,
-        title = if (enableGroupPoll) "Create ${categorySpec.pollNoun} Poll" else "Add Stop",
+        title = sheetTitle,
         isDismissLocked = isSubmitting,
         onDismiss = onDismiss,
         sheetTestTag = "add_stop_sheet",
@@ -204,7 +255,16 @@ fun AddStopSheet(
             categorySpec = categorySpec,
             accentColor = categoryAccent,
             checked = enableGroupPoll,
-            onCheckedChange = { enableGroupPoll = it; localError = null }
+            onCheckedChange = { enabled ->
+                enableGroupPoll = enabled
+                if (enabled && optionALabel.isBlank() && title.isNotBlank()) {
+                    optionALabel = title
+                }
+                if (!enabled && title.isBlank() && optionALabel.isNotBlank()) {
+                    title = optionALabel
+                }
+                localError = null
+            }
         )
 
         if (enableGroupPoll) {
@@ -278,7 +338,7 @@ fun AddStopSheet(
         )
 
         AddStopSheetActions(
-            primaryLabel = if (enableGroupPoll) "Launch ${categorySpec.pollNoun} Poll" else "Save Stop",
+            primaryLabel = submitLabel,
             isSubmitting = isSubmitting,
             onDismiss = onDismiss,
             onSubmit = {
@@ -296,7 +356,10 @@ fun AddStopSheet(
                     pollQuestion = pollQuestion,
                     optionALabel = optionALabel,
                     optionBLabel = optionBLabel,
-                    optionCLabel = optionCLabel
+                    optionCLabel = optionCLabel,
+                    existingPoll = existingPoll,
+                    existingDistrictLabel = editingStop?.districtLabel,
+                    weatherLabel = editingStop?.weatherLabel
                 ).fold(
                     onSuccess = onSubmit,
                     onFailure = { localError = it.message }

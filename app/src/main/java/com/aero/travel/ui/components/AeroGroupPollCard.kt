@@ -52,9 +52,12 @@ fun AeroGroupPollCard(
     onAddOptionClick: (() -> Unit)?,
     onDeleteClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    onEditClick: (() -> Unit)? = null,
     notes: String? = null,
     metadataTag: String? = null,
     stopIdTagPrefix: String = "poll",
+    menuTestTag: String = "menu_poll_stop",
+    editTestTag: String = "edit_poll_stop",
     deleteTestTag: String = "delete_poll_stop"
 ) {
     val palette = AeroTheme.colors
@@ -64,7 +67,8 @@ fun AeroGroupPollCard(
     AeroGlassCard(
         modifier = modifier.fillMaxWidth(),
         shape = AeroTheme.shapes.hero,
-        borderColor = accentColor.copy(alpha = 0.78f)
+        borderColor = accentColor.copy(alpha = 0.78f),
+        onLongClick = if (!isMutating) onEditClick else null
     ) {
         Column(
             modifier = Modifier
@@ -96,14 +100,15 @@ fun AeroGroupPollCard(
                             color = palette.mutedText
                         )
                     }
-                    if (onDeleteClick != null) {
-                        AeroStopDeleteIconButton(
-                            contentDescription = "Remove poll",
-                            enabled = !isMutating,
-                            onClick = onDeleteClick,
-                            testTag = deleteTestTag
-                        )
-                    }
+                    AeroStopOverflowMenuButton(
+                        enabled = !isMutating,
+                        onEditClick = onEditClick,
+                        onDeleteClick = onDeleteClick,
+                        menuTestTag = menuTestTag,
+                        editTestTag = editTestTag,
+                        deleteTestTag = deleteTestTag,
+                        editLabel = "Edit Poll"
+                    )
                 }
             }
 

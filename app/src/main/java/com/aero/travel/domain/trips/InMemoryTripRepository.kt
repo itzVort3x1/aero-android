@@ -161,7 +161,7 @@ class InMemoryTripRepository(
             confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
             sortOrder = sortOrder,
             groupPoll = input.groupPoll,
-            transitMeta = input.transitMeta ?: existingStop?.transitMeta,
+            transitMeta = if (input.stopType == TripStopType.TRANSIT) input.transitMeta ?: existingStop?.transitMeta else null,
             districtLabel = input.districtLabel ?: existingStop?.districtLabel,
             weatherLabel = input.weatherLabel ?: existingStop?.weatherLabel,
             photoTimestamps = existingStop?.photoTimestamps.orEmpty(),

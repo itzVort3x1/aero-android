@@ -7,12 +7,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.aero.travel.AeroAppRoot
@@ -34,6 +38,7 @@ import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.InMemorySessionStore
 import com.aero.travel.domain.trips.InMemoryTripRepository
 import com.aero.travel.domain.trips.OnlineViewer
+import com.aero.travel.domain.trips.TripStopType
 import com.aero.travel.domain.trips.TripSummary
 import com.aero.travel.ui.auth.AuthViewModel
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
@@ -361,7 +366,7 @@ class AddTripScreensTest {
                     ),
                     onVotePoll = viewModel::onVotePoll,
                     onAddPollOption = viewModel::onAddPollOption,
-                    onCreatePollForStop = viewModel::onCreatePollForStop
+                    onEditStop = viewModel::onEditStop
                 )
             }
         }
@@ -375,9 +380,36 @@ class AddTripScreensTest {
         composeRule.onNodeWithText("Sagano Bamboo Sanctuary").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("75%").performScrollTo().assertIsDisplayed()
+        // Cards stay uncluttered: no inline "+ Poll" chip rendered on cards
+        assertEquals(0, composeRule.onAllNodes(hasText("+ Poll")).fetchSemanticsNodes().size)
+
+        // Long-press on Rail Pass card opens Edit Stop directly
+        val railStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.stopType == TripStopType.TRANSIT }.id
+        composeRule.onNodeWithTag("trip_stop_card_$railStopId").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("add_stop_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("Edit Stop").assertIsDisplayed()
+        composeRule.onNodeWithTag("add_stop_notes_input").performScrollTo().performTextReplacement("Car 5 • Seats 14A-D")
+        composeRule.onNodeWithTag("submit_add_stop_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Car 5 • Seats 14A-D").performScrollTo().assertIsDisplayed()
+
+        // Ellipsis menu (⋮) -> Edit Stop converts Activity stop to a Group Poll in-place
+        val saganoStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.title == "Sagano Bamboo Sanctuary" }.id
+        composeRule.onNodeWithTag("stop_menu_$saganoStopId").performScrollTo().performClick()
+        composeRule.onNodeWithTag("edit_stop_$saganoStopId").performClick()
+        composeRule.onNodeWithTag("add_stop_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("toggle_group_poll_switch").performScrollTo().performClick()
+        composeRule.onNodeWithText("Save Activity Poll").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("group_poll_question_input").performScrollTo().performTextInput("Afternoon Grove Vote?")
+        composeRule.onNodeWithTag("group_poll_option_b_input").performScrollTo().performTextInput("Monkey Park")
+        composeRule.onNodeWithTag("submit_add_stop_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("Afternoon Grove Vote?").performScrollTo().assertIsDisplayed()
 
         // Vote Option B -> percentages rebalance to 50% / 50%
-        val day1PollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.groupPoll != null }.id
+        val day1PollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first {
+            it.title.startsWith("Lunch Consensus")
+        }.id
         composeRule.onNodeWithTag("poll_${day1PollStopId}_option_B").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(
@@ -420,6 +452,15 @@ class AddTripScreensTest {
 
         composeRule.onNodeWithText("Evening Transfer Vote?").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("09:00 • TRANSIT POLL").performScrollTo().assertIsDisplayed()
+
+        // Delete Transit Poll via its ellipsis overflow menu
+        val transitPollId = viewModel.uiState.value.activeTripDetail!!.stops.first {
+            it.title == "Evening Transfer Vote?"
+        }.id
+        composeRule.onNodeWithTag("stop_menu_$transitPollId").performScrollTo().performClick()
+        composeRule.onNodeWithTag("delete_stop_$transitPollId").performClick()
+        composeRule.waitForIdle()
+        assertEquals(0, composeRule.onAllNodes(hasText("Evening Transfer Vote?")).fetchSemanticsNodes().size)
 
         // Switch to Vault -> Polls tab & verify all category polls listed cleanly
         composeRule.onNodeWithTag("bottom_tab_vault").performClick()

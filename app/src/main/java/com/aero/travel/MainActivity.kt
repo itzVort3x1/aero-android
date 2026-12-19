@@ -309,7 +309,7 @@ fun AeroAppRoot(
                         onlineViewers = tripsState.onlineViewers,
                         onVotePoll = tripsViewModel::onVotePoll,
                         onAddPollOption = tripsViewModel::onAddPollOption,
-                        onCreatePollForStop = tripsViewModel::onCreatePollForStop,
+                        onEditStop = tripsViewModel::onEditStop,
                         isGeneratingShareLink = tripsState.isGeneratingShareLink,
                         shareLinkInfo = tripsState.shareLinkInfo,
                         shareError = tripsState.shareError,
