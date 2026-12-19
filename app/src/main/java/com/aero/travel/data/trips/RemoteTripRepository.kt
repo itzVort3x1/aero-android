@@ -174,10 +174,7 @@ class RemoteTripRepository(
                 endDate = endDate.trim()
             )
         )
-        cacheStore.saveDetail(dto)
-        val domain = dto.toDomain(pollVoteStore.getAllVotes())
-        _trips.value = listOf(domain.toSummary()) + _trips.value.filterNot { it.id == domain.id }
-        domain
+        persistAndEmitCreatedTrip(dto)
     }
 
     override suspend fun buildAiPrompt(
@@ -214,19 +211,11 @@ class RemoteTripRepository(
     }
 
     override suspend fun importDraft(draft: AiDraftTrip): Result<TripDetail> = executeGuarded {
-        val dto = tripsApi.importFromStructuredJson(draft.toDto())
-        cacheStore.saveDetail(dto)
-        val domain = dto.toDomain(pollVoteStore.getAllVotes())
-        _trips.value = listOf(domain.toSummary()) + _trips.value.filterNot { it.id == domain.id }
-        domain
+        persistAndEmitCreatedTrip(tripsApi.importFromStructuredJson(draft.toDto()))
     }
 
     override suspend fun importRawText(rawText: String): Result<TripDetail> = executeGuarded {
-        val dto = tripsApi.importFromAiText(ImportRawTextRequestDto(rawText = rawText))
-        cacheStore.saveDetail(dto)
-        val domain = dto.toDomain(pollVoteStore.getAllVotes())
-        _trips.value = listOf(domain.toSummary()) + _trips.value.filterNot { it.id == domain.id }
-        domain
+        persistAndEmitCreatedTrip(tripsApi.importFromAiText(ImportRawTextRequestDto(rawText = rawText)))
     }
 
     override suspend fun upsertStop(
@@ -249,7 +238,6 @@ class RemoteTripRepository(
         if (input.foodPoll?.selectedOptionId != null) {
             pollVoteStore.saveVote(resolvedStopId, input.foodPoll.selectedOptionId)
         }
-        val startIso = formatInstantIso(dayDateIso, input.timeHhMm)
         val mutation = OutboxMutationDto(
             clientMutationId = UUID.randomUUID().toString(),
             op = "UPSERT_STOP",
@@ -258,14 +246,11 @@ class RemoteTripRepository(
             stopType = input.stopType.code,
             title = input.title.trim(),
             notes = encodedNotes,
-            startTime = startIso,
+            startTime = formatInstantIso(dayDateIso, input.timeHhMm),
             confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
             sortOrder = sortOrder
         )
-        tripsApi.syncOutbox(tripId, SyncBatchRequestDto(mutations = listOf(mutation)))
-        val refreshed = tripsApi.getTripDetail(tripId)
-        cacheStore.saveDetail(refreshed)
-        refreshed.toDomain(pollVoteStore.getAllVotes())
+        syncMutationAndRefresh(tripId, mutation)
     }
 
     override suspend fun deleteStop(tripId: String, stopId: String): Result<TripDetail> = executeGuarded {
@@ -274,10 +259,7 @@ class RemoteTripRepository(
             op = "DELETE_STOP",
             stopId = stopId
         )
-        tripsApi.syncOutbox(tripId, SyncBatchRequestDto(mutations = listOf(mutation)))
-        val refreshed = tripsApi.getTripDetail(tripId)
-        cacheStore.saveDetail(refreshed)
-        refreshed.toDomain(pollVoteStore.getAllVotes())
+        syncMutationAndRefresh(tripId, mutation)
     }
 
     override suspend fun voteFoodPoll(
@@ -287,8 +269,7 @@ class RemoteTripRepository(
     ): Result<TripDetail> = executeGuarded {
         pollVoteStore.saveVote(stopId, optionId)
         val votes = pollVoteStore.getAllVotes()
-        val cachedSnapshot = cacheStore.loadSnapshot().details[tripId]
-        val detail = cachedSnapshot?.toDomain(votes)
+        val detail = cacheStore.loadSnapshot().details[tripId]?.toDomain(votes)
             ?: tripsApi.getTripDetail(tripId).also { cacheStore.saveDetail(it) }.toDomain(votes)
 
         val targetStop = detail.stops.firstOrNull { it.id == stopId }
@@ -305,31 +286,22 @@ class RemoteTripRepository(
                 fallbackConfirmationCode = targetStop.confirmationCode
             )
             runCatching {
-                tripsApi.syncOutbox(
-                    tripId,
-                    SyncBatchRequestDto(
-                        mutations = listOf(
-                            OutboxMutationDto(
-                                clientMutationId = UUID.randomUUID().toString(),
-                                op = "UPSERT_STOP",
-                                stopId = targetStop.id,
-                                dayId = targetStop.dayId,
-                                stopType = targetStop.stopType.code,
-                                title = targetStop.title,
-                                notes = updatedNotes,
-                                startTime = targetStop.startTimeIso,
-                                endTime = targetStop.endTimeIso,
-                                latitude = targetStop.latitude,
-                                longitude = targetStop.longitude,
-                                confirmationCode = targetStop.confirmationCode,
-                                sortOrder = targetStop.sortOrder
-                            )
-                        )
-                    )
+                val mutation = OutboxMutationDto(
+                    clientMutationId = UUID.randomUUID().toString(),
+                    op = "UPSERT_STOP",
+                    stopId = targetStop.id,
+                    dayId = targetStop.dayId,
+                    stopType = targetStop.stopType.code,
+                    title = targetStop.title,
+                    notes = updatedNotes,
+                    startTime = targetStop.startTimeIso,
+                    endTime = targetStop.endTimeIso,
+                    latitude = targetStop.latitude,
+                    longitude = targetStop.longitude,
+                    confirmationCode = targetStop.confirmationCode,
+                    sortOrder = targetStop.sortOrder
                 )
-                val remoteLatest = tripsApi.getTripDetail(tripId)
-                cacheStore.saveDetail(remoteLatest)
-                return@executeGuarded remoteLatest.toDomain(votes)
+                return@executeGuarded syncMutationAndRefresh(tripId, mutation)
             }
         }
         detail.copy(
@@ -337,6 +309,20 @@ class RemoteTripRepository(
                 if (s.id == stopId && s.foodPoll != null) s.copy(foodPoll = s.foodPoll.withVote(optionId)) else s
             }
         )
+    }
+
+    private suspend fun persistAndEmitCreatedTrip(dto: TripDetailResponseDto): TripDetail {
+        cacheStore.saveDetail(dto)
+        val domain = dto.toDomain(pollVoteStore.getAllVotes())
+        _trips.value = listOf(domain.toSummary()) + _trips.value.filterNot { it.id == domain.id }
+        return domain
+    }
+
+    private suspend fun syncMutationAndRefresh(tripId: String, mutation: OutboxMutationDto): TripDetail {
+        tripsApi.syncOutbox(tripId, SyncBatchRequestDto(mutations = listOf(mutation)))
+        val refreshed = tripsApi.getTripDetail(tripId)
+        cacheStore.saveDetail(refreshed)
+        return refreshed.toDomain(pollVoteStore.getAllVotes())
     }
 
     override suspend fun pingPresence(tripId: String, activeScreen: String): List<OnlineViewer> =

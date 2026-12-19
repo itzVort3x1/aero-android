@@ -62,29 +62,6 @@ object SampleRouteCatalog {
         """.trimIndent()
     }
 
-    private fun encodedNotes(
-        notes: String?,
-        foodPoll: FoodPoll? = null,
-        transitMeta: TransitStopMeta? = null,
-        districtLabel: String? = null,
-        weatherLabel: String? = null,
-        photoTimestamps: List<String> = emptyList(),
-        exifExtraCount: Int = 0,
-        code: String? = null
-    ): Pair<String?, String?> = Pair(
-        notes,
-        StopRichMetadataCodec.encode(
-            visibleNotes = notes,
-            foodPoll = foodPoll,
-            transitMeta = transitMeta,
-            districtLabel = districtLabel,
-            weatherLabel = weatherLabel,
-            photoTimestamps = photoTimestamps,
-            exifExtraCount = exifExtraCount,
-            fallbackConfirmationCode = code
-        )
-    )
-
     private fun buildKyotoDraft(startIso: String, endIso: String): AiDraftTrip = AiDraftTrip(
         title = "Autumn in Kyoto & Osaka",
         destination = "Kyoto, Japan",

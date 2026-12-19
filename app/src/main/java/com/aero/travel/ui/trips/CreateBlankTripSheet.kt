@@ -6,19 +6,12 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,9 +21,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aero.travel.ui.components.AeroFeedbackBanner
 import com.aero.travel.ui.components.AeroGradientButton
+import com.aero.travel.ui.components.AeroModalSheetScaffold
 import com.aero.travel.ui.components.AeroSecondaryButton
+import com.aero.travel.ui.components.aeroOutlinedTextFieldColors
 import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 import java.time.LocalDate
@@ -53,9 +47,8 @@ internal fun openIsoDatePicker(
 }
 
 /**
- * Reusable modal sheet for creating a Blank Trip directly via POST /api/trips.
+ * Modal sheet for creating a Blank Trip directly via POST /api/trips.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CreateBlankTripSheet(
     title: String,
@@ -74,129 +67,91 @@ fun CreateBlankTripSheet(
 ) {
     val palette = AeroTheme.colors
     val context = LocalContext.current
+    val fieldColors = aeroOutlinedTextFieldColors()
 
-    ModalBottomSheet(
-        onDismissRequest = { if (!isSubmitting) onDismiss() },
-        containerColor = palette.cardSolid,
-        contentColor = palette.primaryText,
-        modifier = Modifier.testTag("create_blank_trip_sheet")
+    AeroModalSheetScaffold(
+        eyebrow = "NEW EXPEDITION • BLANK TRIP",
+        title = "Create Blank Trip",
+        isDismissLocked = isSubmitting,
+        onDismiss = onDismiss,
+        sheetTestTag = "create_blank_trip_sheet",
+        errorMessage = errorMessage,
+        onDismissError = onDismissError,
+        errorBannerTestTag = "blank_trip_error_banner"
     ) {
-        Column(
+        OutlinedTextField(
+            value = title,
+            onValueChange = onTitleChange,
+            label = { Text("Trip Title") },
+            placeholder = { Text("e.g. Summer in Kyoto") },
+            singleLine = true,
+            enabled = !isSubmitting,
+            colors = fieldColors,
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .testTag("blank_trip_title_input")
+        )
+
+        OutlinedTextField(
+            value = destination,
+            onValueChange = onDestinationChange,
+            label = { Text("Destination City / Region") },
+            placeholder = { Text("e.g. Kyoto, Japan") },
+            singleLine = true,
+            enabled = !isSubmitting,
+            colors = fieldColors,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("blank_trip_destination_input")
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            DatePickerFieldButton(
+                label = "START DATE",
+                value = startDate,
+                enabled = !isSubmitting,
+                onClick = { openIsoDatePicker(context, startDate, onStartDateChange) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("blank_trip_start_date_button")
+            )
+            DatePickerFieldButton(
+                label = "END DATE",
+                value = endDate,
+                enabled = !isSubmitting,
+                onClick = { openIsoDatePicker(context, endDate, onEndDateChange) },
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("blank_trip_end_date_button")
+            )
+        }
+
+        AeroGradientButton(
+            onClick = onSubmit,
+            isLoading = isSubmitting,
+            loadingLabel = "Creating trip...",
+            modifier = Modifier.testTag("submit_blank_trip_button")
         ) {
             Text(
-                text = "NEW EXPEDITION • BLANK TRIP",
-                style = AeroTextStyles.telemetryMono,
-                color = palette.accent
+                text = "Create Trip & Open Plan →",
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                color = palette.ctaText
             )
+        }
+
+        AeroSecondaryButton(
+            onClick = onDismiss,
+            enabled = !isSubmitting,
+            modifier = Modifier.testTag("cancel_blank_trip_button")
+        ) {
             Text(
-                text = "Create Blank Trip",
-                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp),
+                text = "Cancel",
+                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
                 color = palette.primaryText
             )
-
-            if (errorMessage != null) {
-                AeroFeedbackBanner(
-                    message = errorMessage,
-                    isError = true,
-                    onDismiss = onDismissError,
-                    modifier = Modifier.testTag("blank_trip_error_banner")
-                )
-            }
-
-            OutlinedTextField(
-                value = title,
-                onValueChange = onTitleChange,
-                label = { Text("Trip Title") },
-                placeholder = { Text("e.g. Summer in Kyoto") },
-                singleLine = true,
-                enabled = !isSubmitting,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent,
-                    unfocusedBorderColor = palette.border,
-                    focusedLabelColor = palette.accent,
-                    unfocusedLabelColor = palette.mutedText,
-                    focusedTextColor = palette.primaryText,
-                    unfocusedTextColor = palette.primaryText
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("blank_trip_title_input")
-            )
-
-            OutlinedTextField(
-                value = destination,
-                onValueChange = onDestinationChange,
-                label = { Text("Destination City / Region") },
-                placeholder = { Text("e.g. Kyoto, Japan") },
-                singleLine = true,
-                enabled = !isSubmitting,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent,
-                    unfocusedBorderColor = palette.border,
-                    focusedLabelColor = palette.accent,
-                    unfocusedLabelColor = palette.mutedText,
-                    focusedTextColor = palette.primaryText,
-                    unfocusedTextColor = palette.primaryText
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("blank_trip_destination_input")
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                DatePickerFieldButton(
-                    label = "START DATE",
-                    value = startDate,
-                    enabled = !isSubmitting,
-                    onClick = { openIsoDatePicker(context, startDate, onStartDateChange) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("blank_trip_start_date_button")
-                )
-                DatePickerFieldButton(
-                    label = "END DATE",
-                    value = endDate,
-                    enabled = !isSubmitting,
-                    onClick = { openIsoDatePicker(context, endDate, onEndDateChange) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("blank_trip_end_date_button")
-                )
-            }
-
-            AeroGradientButton(
-                onClick = onSubmit,
-                isLoading = isSubmitting,
-                loadingLabel = "Creating trip...",
-                modifier = Modifier.testTag("submit_blank_trip_button")
-            ) {
-                Text(
-                    text = "Create Trip & Open Plan →",
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                    color = palette.ctaText
-                )
-            }
-
-            AeroSecondaryButton(
-                onClick = onDismiss,
-                enabled = !isSubmitting,
-                modifier = Modifier.testTag("cancel_blank_trip_button")
-            ) {
-                Text(
-                    text = "Cancel",
-                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                    color = palette.primaryText
-                )
-            }
         }
     }
 }

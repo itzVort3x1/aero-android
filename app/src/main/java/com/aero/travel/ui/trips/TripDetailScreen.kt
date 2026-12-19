@@ -26,6 +26,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,9 +63,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * 2. Plan Spatial Timeline (and routed workspace container for Map / Live / Vault) matching
- * ui_2_spatial_timeline with presence bar, perforated transit passes, EXIF photo cards,
- * interactive Group Food Polls, thumb-zone day switcher, and 5-tab bottom dock.
+ * 2. Plan Spatial Timeline (and workspace router for Map / Live / Vault) matching ui_2_spatial_timeline.
  */
 @Composable
 fun TripDetailScreen(
@@ -97,7 +96,6 @@ fun TripDetailScreen(
     backButtonTestTag: String = "detail_back_to_trips_button",
     fallbackOnlineText: String = "Synced • Offline Ready"
 ) {
-    val palette = AeroTheme.colors
     var showAddStopSheet by remember { mutableStateOf(false) }
     var addStopInitialFoodPoll by remember { mutableStateOf(false) }
     var qrPreviewStop by remember { mutableStateOf<TripStop?>(null) }
@@ -106,351 +104,74 @@ fun TripDetailScreen(
     var pollForAddOption by remember { mutableStateOf<TripStop?>(null) }
 
     val activeDayIndex = remember(trip.days, selectedDayId) {
-        val idx = trip.days.indexOfFirst { it.id == selectedDayId }
-        if (idx >= 0) idx else 0
+        trip.days.indexOfFirst { it.id == selectedDayId }.coerceAtLeast(0)
     }
     val activeDay: TripDay? = trip.days.getOrNull(activeDayIndex)
-    val dayStops: List<TripStop> = if (activeDay != null) {
-        trip.stops.filter { it.dayId == activeDay.id }.sortedBy { it.sortOrder }
-    } else {
-        trip.stops
+    val dayStops: List<TripStop> = remember(trip.stops, activeDay?.id) {
+        if (activeDay != null) trip.stops.filter { it.dayId == activeDay.id }.sortedBy { it.sortOrder }
+        else trip.stops
     }
 
     when (activeTab) {
-        AeroWorkspaceTab.MAP -> {
-            TripMapScreen(
-                trip = trip,
-                selectedDayId = activeDay?.id,
-                onSelectWorkspaceTab = onSelectWorkspaceTab,
-                modifier = modifier
-            )
-            return
-        }
-
-        AeroWorkspaceTab.LIVE -> {
-            TripLiveScreen(
-                trip = trip,
-                onlineViewers = onlineViewers,
-                onSelectWorkspaceTab = onSelectWorkspaceTab,
-                modifier = modifier
-            )
-            return
-        }
-
-        AeroWorkspaceTab.VAULT -> {
-            TripVaultScreen(
-                trip = trip,
-                isMutatingStop = isMutatingStop,
-                onVoteFoodPoll = onVoteFoodPoll,
-                onShowQrPass = { qrPreviewStop = it },
-                onOpenByoAi = onOpenByoAi,
-                onOpenNewFoodPoll = {
-                    addStopInitialFoodPoll = true
-                    showAddStopSheet = true
-                },
-                onSelectWorkspaceTab = onSelectWorkspaceTab,
-                modifier = modifier
-            )
-            qrPreviewStop?.let { stop ->
-                QrPassSheet(stop = stop, onDismiss = { qrPreviewStop = null })
-            }
-            if (showAddStopSheet && activeDay != null) {
-                AddStopSheet(
-                    tripDestination = trip.destination,
-                    day = activeDay,
-                    initialFoodPollMode = addStopInitialFoodPoll,
-                    isSubmitting = isMutatingStop,
-                    onDismiss = { showAddStopSheet = false },
-                    onSubmit = { input ->
-                        showAddStopSheet = false
-                        onAddStop(activeDay.id, activeDay.tripDate, input)
-                    }
-                )
-            }
-            return
-        }
-
-        AeroWorkspaceTab.TRIPS, AeroWorkspaceTab.PLAN -> Unit
-    }
-
-    val dayWeather = dayStops.firstNotNullOfOrNull { it.weatherLabel }
-    val dayDateShort = remember(activeDay?.tripDate) {
-        activeDay?.tripDate?.let { raw ->
-            runCatching {
-                LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("MMM d", Locale.US))
-            }.getOrDefault(raw)
-        } ?: "Schedule"
-    }
-
-    AeroPinnedWorkspaceShell(
-        modifier = modifier.testTag("trip_detail_screen"),
-        pinnedBottomBar = {
-            if (activeDay != null) {
-                AeroThumbDaySwitcherBar(
-                    dayNumber = activeDay.dayNumber,
-                    dayLabel = activeDay.label,
-                    dayDateLabel = dayDateShort,
-                    canGoPrev = activeDayIndex > 0,
-                    canGoNext = activeDayIndex < trip.days.lastIndex,
-                    isBusy = isMutatingStop,
-                    onPrevDay = {
-                        trip.days.getOrNull(activeDayIndex - 1)?.let { onSelectDay(it.id) }
-                    },
-                    onNextDay = {
-                        trip.days.getOrNull(activeDayIndex + 1)?.let { onSelectDay(it.id) }
-                    },
-                    onAddStopClick = {
-                        addStopInitialFoodPoll = false
-                        showAddStopSheet = true
-                    }
-                )
-            }
-
-            AeroWorkspaceBottomBar(
-                activeTab = AeroWorkspaceTab.PLAN,
-                onSelectTab = onSelectWorkspaceTab
-            )
-        }
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Surface(
-                onClick = onBackToTrips,
-                shape = RoundedCornerShape(14.dp),
-                color = palette.cardSurface,
-                border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = 40.dp)
-                    .testTag(backButtonTestTag)
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Text(
-                        text = backButtonLabel.removePrefix("← "),
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                        color = palette.primaryText
-                    )
-                }
-            }
-
-            AeroStatusPill(
-                label = if (isMutatingStop) "SYNCING..." else "SYNCED • OFFLINE READY",
-                indicatorColor = if (isMutatingStop) palette.accent else palette.success
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = trip.headerCoordinatesEyebrow(),
-                    style = AeroTextStyles.telemetryMono,
-                    color = palette.accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = trip.title,
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Black
-                    ),
-                    color = palette.primaryText,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            Surface(
-                onClick = {
-                    onDismissShareState()
-                    showShareSheet = true
-                },
-                shape = RoundedCornerShape(16.dp),
-                color = palette.cardSurface,
-                border = BorderStroke(1.dp, palette.border),
-                modifier = Modifier
-                    .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget)
-                    .testTag("share_trip_button")
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "Share",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                        color = palette.primaryText
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.Lock,
-                        contentDescription = null,
-                        tint = palette.warning,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
-
-        AeroPresencePillBar(
-            onlineViewers = onlineViewers,
-            stopCount = dayStops.size,
-            weatherSummary = dayWeather,
-            fallbackOnlineText = fallbackOnlineText,
-            modifier = Modifier.testTag("presence_pill_bar")
+        AeroWorkspaceTab.MAP -> TripMapScreen(
+            trip = trip,
+            selectedDayId = activeDay?.id,
+            onSelectWorkspaceTab = onSelectWorkspaceTab,
+            modifier = modifier
         )
 
-        if (bannerMessage != null) {
-            AeroFeedbackBanner(
-                message = bannerMessage,
-                isError = isBannerError,
-                onDismiss = onDismissBanner,
-                modifier = Modifier.testTag("trip_detail_banner")
-            )
-        }
+        AeroWorkspaceTab.LIVE -> TripLiveScreen(
+            trip = trip,
+            onlineViewers = onlineViewers,
+            onSelectWorkspaceTab = onSelectWorkspaceTab,
+            modifier = modifier
+        )
 
-        if (dayStops.isEmpty()) {
-            AeroGlassCard(shape = AeroTheme.shapes.hero) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "No stops planned on ${activeDay?.label ?: "this day"} yet",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.primaryText
-                    )
-                    Text(
-                        text = "Add a boarding pass, sight, hotel, or launch a Group Food Poll for your travel crew.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.mutedText
-                    )
-                    AeroSecondaryButton(
-                        onClick = {
-                            addStopInitialFoodPoll = true
-                            showAddStopSheet = true
-                        },
-                        modifier = Modifier.testTag("empty_day_food_poll_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Restaurant,
-                            contentDescription = null,
-                            tint = palette.warning,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "+ Add Food Poll",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = palette.primaryText
-                        )
-                    }
-                }
-            }
-        } else {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                dayStops.forEachIndexed { index, stop ->
-                    val isLast = index == dayStops.lastIndex
-                    val timePart = stop.startTimeIso?.substringAfter('T')?.take(5) ?: "09:00"
-                    val nodeColor = when {
-                        stop.foodPoll != null || stop.stopType == TripStopType.FOOD -> palette.warning
-                        stop.stopType == TripStopType.TRANSIT -> palette.accent
-                        stop.stopType == TripStopType.HOTEL -> palette.accentSecondary
-                        else -> palette.success
-                    }
+        AeroWorkspaceTab.VAULT -> TripVaultScreen(
+            trip = trip,
+            isMutatingStop = isMutatingStop,
+            onVoteFoodPoll = onVoteFoodPoll,
+            onShowQrPass = { qrPreviewStop = it },
+            onOpenByoAi = onOpenByoAi,
+            onOpenNewFoodPoll = {
+                addStopInitialFoodPoll = true
+                showAddStopSheet = true
+            },
+            onSelectWorkspaceTab = onSelectWorkspaceTab,
+            modifier = modifier
+        )
 
-                    AeroTimelineSpineItem(
-                        nodeColor = nodeColor,
-                        isLastItem = isLast
-                    ) {
-                        when {
-                            stop.foodPoll != null -> {
-                                AeroFoodPollCard(
-                                    eyebrow = "$timePart • GROUP POLL",
-                                    poll = stop.foodPoll,
-                                    isMutating = isMutatingStop,
-                                    onVoteOption = { optionId -> onVoteFoodPoll(stop.id, optionId) },
-                                    onAddOptionClick = { pollForAddOption = stop },
-                                    onDeleteClick = { onDeleteStop(stop.id) },
-                                    stopIdTagPrefix = "food_poll_${stop.id}",
-                                    deleteTestTag = "delete_stop_${stop.id}",
-                                    modifier = Modifier.testTag("trip_stop_card_${stop.id}")
-                                )
-                            }
-
-                            stop.stopType == TripStopType.TRANSIT -> {
-                                val transit = stop.transitMeta ?: TransitStopMeta(
-                                    badgeLabel = "TRANSIT PASS",
-                                    originCode = "AERO",
-                                    originLabel = "Origin",
-                                    destinationCode = TripAirportLookup.codeFor(trip.destination),
-                                    destinationLabel = trip.destination.substringBefore(','),
-                                    carrierLine = stop.title.take(18).uppercase(Locale.US),
-                                    seatInfo = stop.notes ?: "Offline QR Ready"
-                                )
-                                AeroTimelineRailCard(
-                                    timeLabel = timePart,
-                                    transit = transit,
-                                    confirmationCode = stop.confirmationCode,
-                                    isMutating = isMutatingStop,
-                                    onShowQrClick = { qrPreviewStop = stop },
-                                    onDeleteClick = { onDeleteStop(stop.id) },
-                                    showQrTestTag = "show_qr_${stop.id}",
-                                    deleteTestTag = "delete_stop_${stop.id}",
-                                    modifier = Modifier.testTag("trip_stop_card_${stop.id}")
-                                )
-                            }
-
-                            else -> {
-                                val eyebrowRight = stop.districtLabel?.ifBlank { null }
-                                    ?: if (stop.stopType == TripStopType.HOTEL) "HOTEL" else stop.stopType.displayLabel
-                                AeroTimelineStopCard(
-                                    eyebrow = "$timePart • $eyebrowRight",
-                                    accentColor = nodeColor,
-                                    title = stop.title,
-                                    notes = stop.notes,
-                                    trailingBadge = stop.weatherLabel,
-                                    confirmationCode = stop.confirmationCode,
-                                    photoTimestamps = stop.photoTimestamps,
-                                    exifExtraCount = stop.exifExtraCount,
-                                    canStartFoodPoll = stop.stopType == TripStopType.FOOD,
-                                    isMutating = isMutatingStop,
-                                    onStartFoodPoll = { pollTargetToConvert = stop },
-                                    onPhotoStripClick = { onSelectWorkspaceTab(AeroWorkspaceTab.LIVE) },
-                                    onDeleteClick = { onDeleteStop(stop.id) },
-                                    deleteTestTag = "delete_stop_${stop.id}",
-                                    startPollTestTag = "start_food_poll_${stop.id}",
-                                    modifier = Modifier.testTag("trip_stop_card_${stop.id}")
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        AeroWorkspaceTab.TRIPS, AeroWorkspaceTab.PLAN -> PlanTimelineScaffold(
+            trip = trip,
+            activeDay = activeDay,
+            activeDayIndex = activeDayIndex,
+            dayStops = dayStops,
+            isMutatingStop = isMutatingStop,
+            bannerMessage = bannerMessage,
+            isBannerError = isBannerError,
+            onlineViewers = onlineViewers,
+            backButtonLabel = backButtonLabel,
+            backButtonTestTag = backButtonTestTag,
+            fallbackOnlineText = fallbackOnlineText,
+            onDismissBanner = onDismissBanner,
+            onBackToTrips = onBackToTrips,
+            onSelectDay = onSelectDay,
+            onDeleteStop = onDeleteStop,
+            onVoteFoodPoll = onVoteFoodPoll,
+            onSelectWorkspaceTab = onSelectWorkspaceTab,
+            onOpenShareSheet = {
+                onDismissShareState()
+                showShareSheet = true
+            },
+            onOpenAddStopSheet = { foodPollMode ->
+                addStopInitialFoodPoll = foodPollMode
+                showAddStopSheet = true
+            },
+            onShowQrPass = { qrPreviewStop = it },
+            onRequestAddPollOption = { pollForAddOption = it },
+            onRequestConvertFoodPoll = { pollTargetToConvert = it },
+            modifier = modifier
+        )
     }
 
     if (showAddStopSheet && activeDay != null) {
@@ -493,10 +214,7 @@ fun TripDetailScreen(
     }
 
     qrPreviewStop?.let { stop ->
-        QrPassSheet(
-            stop = stop,
-            onDismiss = { qrPreviewStop = null }
-        )
+        QrPassSheet(stop = stop, onDismiss = { qrPreviewStop = null })
     }
 
     if (showShareSheet) {
@@ -508,5 +226,318 @@ fun TripDetailScreen(
             onGenerateLink = onCreateShareLink,
             onDismiss = { showShareSheet = false }
         )
+    }
+}
+
+@Composable
+private fun PlanTimelineScaffold(
+    trip: TripDetail,
+    activeDay: TripDay?,
+    activeDayIndex: Int,
+    dayStops: List<TripStop>,
+    isMutatingStop: Boolean,
+    bannerMessage: String?,
+    isBannerError: Boolean,
+    onlineViewers: List<OnlineViewer>,
+    backButtonLabel: String,
+    backButtonTestTag: String,
+    fallbackOnlineText: String,
+    onDismissBanner: () -> Unit,
+    onBackToTrips: () -> Unit,
+    onSelectDay: (String) -> Unit,
+    onDeleteStop: (String) -> Unit,
+    onVoteFoodPoll: (String, String) -> Unit,
+    onSelectWorkspaceTab: (AeroWorkspaceTab) -> Unit,
+    onOpenShareSheet: () -> Unit,
+    onOpenAddStopSheet: (foodPollMode: Boolean) -> Unit,
+    onShowQrPass: (TripStop) -> Unit,
+    onRequestAddPollOption: (TripStop) -> Unit,
+    onRequestConvertFoodPoll: (TripStop) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = AeroTheme.colors
+    val dayWeather = dayStops.firstNotNullOfOrNull { it.weatherLabel }
+    val dayDateShort = remember(activeDay?.tripDate) {
+        activeDay?.tripDate?.let { raw ->
+            runCatching {
+                LocalDate.parse(raw).format(DateTimeFormatter.ofPattern("MMM d", Locale.US))
+            }.getOrDefault(raw)
+        } ?: "Schedule"
+    }
+
+    AeroPinnedWorkspaceShell(
+        modifier = modifier.testTag("trip_detail_screen"),
+        pinnedBottomBar = {
+            if (activeDay != null) {
+                AeroThumbDaySwitcherBar(
+                    dayNumber = activeDay.dayNumber,
+                    dayLabel = activeDay.label,
+                    dayDateLabel = dayDateShort,
+                    canGoPrev = activeDayIndex > 0,
+                    canGoNext = activeDayIndex < trip.days.lastIndex,
+                    isBusy = isMutatingStop,
+                    onPrevDay = { trip.days.getOrNull(activeDayIndex - 1)?.let { onSelectDay(it.id) } },
+                    onNextDay = { trip.days.getOrNull(activeDayIndex + 1)?.let { onSelectDay(it.id) } },
+                    onAddStopClick = { onOpenAddStopSheet(false) }
+                )
+            }
+            AeroWorkspaceBottomBar(
+                activeTab = AeroWorkspaceTab.PLAN,
+                onSelectTab = onSelectWorkspaceTab
+            )
+        }
+    ) {
+        PlanHeaderBar(
+            trip = trip,
+            isMutatingStop = isMutatingStop,
+            backButtonLabel = backButtonLabel,
+            backButtonTestTag = backButtonTestTag,
+            onBackToTrips = onBackToTrips,
+            onOpenShareSheet = onOpenShareSheet
+        )
+
+        AeroPresencePillBar(
+            onlineViewers = onlineViewers,
+            stopCount = dayStops.size,
+            weatherSummary = dayWeather,
+            fallbackOnlineText = fallbackOnlineText,
+            modifier = Modifier.testTag("presence_pill_bar")
+        )
+
+        if (bannerMessage != null) {
+            AeroFeedbackBanner(
+                message = bannerMessage,
+                isError = isBannerError,
+                onDismiss = onDismissBanner,
+                modifier = Modifier.testTag("trip_detail_banner")
+            )
+        }
+
+        if (dayStops.isEmpty()) {
+            EmptyDayPlanCard(
+                dayLabel = activeDay?.label ?: "this day",
+                onAddFoodPoll = { onOpenAddStopSheet(true) }
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                dayStops.forEachIndexed { index, stop ->
+                    TimelineStopRow(
+                        trip = trip,
+                        stop = stop,
+                        isLast = index == dayStops.lastIndex,
+                        isMutating = isMutatingStop,
+                        nodeColor = timelineNodeColor(stop, palette.warning, palette.accent, palette.accentSecondary, palette.success),
+                        onVoteFoodPoll = onVoteFoodPoll,
+                        onShowQrPass = onShowQrPass,
+                        onAddPollOption = onRequestAddPollOption,
+                        onConvertFoodPoll = onRequestConvertFoodPoll,
+                        onPhotoStripClick = { onSelectWorkspaceTab(AeroWorkspaceTab.LIVE) },
+                        onDeleteStop = onDeleteStop
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun timelineNodeColor(
+    stop: TripStop,
+    warningColor: Color,
+    accentColor: Color,
+    secondaryColor: Color,
+    successColor: Color
+): Color = when {
+    stop.foodPoll != null || stop.stopType == TripStopType.FOOD -> warningColor
+    stop.stopType == TripStopType.TRANSIT -> accentColor
+    stop.stopType == TripStopType.HOTEL -> secondaryColor
+    else -> successColor
+}
+
+@Composable
+private fun PlanHeaderBar(
+    trip: TripDetail,
+    isMutatingStop: Boolean,
+    backButtonLabel: String,
+    backButtonTestTag: String,
+    onBackToTrips: () -> Unit,
+    onOpenShareSheet: () -> Unit
+) {
+    val palette = AeroTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            onClick = onBackToTrips,
+            shape = RoundedCornerShape(14.dp),
+            color = palette.cardSurface,
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .defaultMinSize(minHeight = 40.dp)
+                .testTag(backButtonTestTag)
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
+                Text(backButtonLabel.removePrefix("← "), style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp), color = palette.primaryText)
+            }
+        }
+
+        AeroStatusPill(
+            label = if (isMutatingStop) "SYNCING..." else "SYNCED • OFFLINE READY",
+            indicatorColor = if (isMutatingStop) palette.accent else palette.success
+        )
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = trip.headerCoordinatesEyebrow(),
+                style = AeroTextStyles.telemetryMono,
+                color = palette.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = trip.title,
+                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, fontWeight = FontWeight.Black),
+                color = palette.primaryText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Surface(
+            onClick = onOpenShareSheet,
+            shape = RoundedCornerShape(16.dp),
+            color = palette.cardSurface,
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier
+                .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget)
+                .testTag("share_trip_button")
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text("Share", style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = palette.primaryText)
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.warning, modifier = Modifier.size(14.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyDayPlanCard(dayLabel: String, onAddFoodPoll: () -> Unit) {
+    val palette = AeroTheme.colors
+    AeroGlassCard(shape = AeroTheme.shapes.hero) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text("No stops planned on $dayLabel yet", style = MaterialTheme.typography.titleMedium, color = palette.primaryText)
+            Text(
+                text = "Add a boarding pass, sight, hotel, or launch a Group Food Poll for your travel crew.",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.mutedText
+            )
+            AeroSecondaryButton(
+                onClick = onAddFoodPoll,
+                modifier = Modifier.testTag("empty_day_food_poll_button")
+            ) {
+                Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = palette.warning, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("+ Add Food Poll", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimelineStopRow(
+    trip: TripDetail,
+    stop: TripStop,
+    isLast: Boolean,
+    isMutating: Boolean,
+    nodeColor: Color,
+    onVoteFoodPoll: (String, String) -> Unit,
+    onShowQrPass: (TripStop) -> Unit,
+    onAddPollOption: (TripStop) -> Unit,
+    onConvertFoodPoll: (TripStop) -> Unit,
+    onPhotoStripClick: () -> Unit,
+    onDeleteStop: (String) -> Unit
+) {
+    val timePart = stop.startTimeIso?.substringAfter('T')?.take(5) ?: "09:00"
+    AeroTimelineSpineItem(nodeColor = nodeColor, isLastItem = isLast) {
+        when {
+            stop.foodPoll != null -> AeroFoodPollCard(
+                eyebrow = "$timePart • GROUP POLL",
+                poll = stop.foodPoll,
+                isMutating = isMutating,
+                onVoteOption = { optionId -> onVoteFoodPoll(stop.id, optionId) },
+                onAddOptionClick = { onAddPollOption(stop) },
+                onDeleteClick = { onDeleteStop(stop.id) },
+                stopIdTagPrefix = "food_poll_${stop.id}",
+                deleteTestTag = "delete_stop_${stop.id}",
+                modifier = Modifier.testTag("trip_stop_card_${stop.id}")
+            )
+
+            stop.stopType == TripStopType.TRANSIT -> {
+                val transit = stop.transitMeta ?: TransitStopMeta(
+                    badgeLabel = "TRANSIT PASS",
+                    originCode = "AERO",
+                    originLabel = "Origin",
+                    destinationCode = TripAirportLookup.codeFor(trip.destination),
+                    destinationLabel = trip.destination.substringBefore(','),
+                    carrierLine = stop.title.take(18).uppercase(Locale.US),
+                    seatInfo = stop.notes ?: "Offline QR Ready"
+                )
+                AeroTimelineRailCard(
+                    timeLabel = timePart,
+                    transit = transit,
+                    confirmationCode = stop.confirmationCode,
+                    isMutating = isMutating,
+                    onShowQrClick = { onShowQrPass(stop) },
+                    onDeleteClick = { onDeleteStop(stop.id) },
+                    showQrTestTag = "show_qr_${stop.id}",
+                    deleteTestTag = "delete_stop_${stop.id}",
+                    modifier = Modifier.testTag("trip_stop_card_${stop.id}")
+                )
+            }
+
+            else -> {
+                val eyebrowRight = stop.districtLabel?.ifBlank { null }
+                    ?: if (stop.stopType == TripStopType.HOTEL) "HOTEL" else stop.stopType.displayLabel
+                AeroTimelineStopCard(
+                    eyebrow = "$timePart • $eyebrowRight",
+                    accentColor = nodeColor,
+                    title = stop.title,
+                    notes = stop.notes,
+                    trailingBadge = stop.weatherLabel,
+                    confirmationCode = stop.confirmationCode,
+                    photoTimestamps = stop.photoTimestamps,
+                    exifExtraCount = stop.exifExtraCount,
+                    canStartFoodPoll = stop.stopType == TripStopType.FOOD,
+                    isMutating = isMutating,
+                    onStartFoodPoll = { onConvertFoodPoll(stop) },
+                    onPhotoStripClick = onPhotoStripClick,
+                    onDeleteClick = { onDeleteStop(stop.id) },
+                    deleteTestTag = "delete_stop_${stop.id}",
+                    startPollTestTag = "start_food_poll_${stop.id}",
+                    modifier = Modifier.testTag("trip_stop_card_${stop.id}")
+                )
+            }
+        }
     }
 }

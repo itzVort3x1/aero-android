@@ -110,14 +110,11 @@ class TripsViewModel(
 
     fun onBlankStartDateChange(value: String) {
         _uiState.update { state ->
-            val start = runCatching { LocalDate.parse(value) }.getOrNull()
-            val end = runCatching { LocalDate.parse(state.blankEndDate) }.getOrNull()
-            val nextEnd = if (start != null && (end == null || end.isBefore(start))) {
-                start.plusDays(4).toString()
-            } else {
-                state.blankEndDate
-            }
-            state.copy(blankStartDate = value, blankEndDate = nextEnd, blankTripError = null)
+            state.copy(
+                blankStartDate = value,
+                blankEndDate = coerceEndDateAfterStart(value, state.blankEndDate),
+                blankTripError = null
+            )
         }
     }
 
@@ -263,14 +260,10 @@ class TripsViewModel(
 
     fun onByoStartDateChange(value: String) {
         updateByoPromptInputs { state ->
-            val start = runCatching { LocalDate.parse(value) }.getOrNull()
-            val end = runCatching { LocalDate.parse(state.byoEndDate) }.getOrNull()
-            val nextEnd = if (start != null && (end == null || end.isBefore(start))) {
-                start.plusDays(4).toString()
-            } else {
-                state.byoEndDate
-            }
-            state.copy(byoStartDate = value, byoEndDate = nextEnd)
+            state.copy(
+                byoStartDate = value,
+                byoEndDate = coerceEndDateAfterStart(value, state.byoEndDate)
+            )
         }
     }
 
@@ -494,13 +487,16 @@ class TripsViewModel(
     fun onAddFoodPollOption(stopId: String, optionLabel: String) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
         val stop = currentTrip.stops.firstOrNull { it.id == stopId } ?: return
-        val currentPoll = stop.foodPoll ?: return
-        val updatedPoll = currentPoll.withAddedOption(optionLabel)
-        if (updatedPoll == currentPoll) return
-
+        val updatedPoll = stop.foodPoll?.withAddedOption(optionLabel) ?: return
+        if (updatedPoll == stop.foodPoll) return
         val day = currentTrip.days.firstOrNull { it.id == stop.dayId } ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isMutatingStop = true, detailBannerMessage = null) }
+
+        executeStopMutation(
+            trip = currentTrip,
+            selectedDayId = null,
+            successMessage = "Added option \"$optionLabel\" to food poll",
+            failureFallback = "Could not add poll option."
+        ) {
             tripRepository.upsertStop(
                 tripId = currentTrip.id,
                 dayId = day.id,
@@ -518,26 +514,6 @@ class TripsViewModel(
                     weatherLabel = stop.weatherLabel
                 ),
                 sortOrder = stop.sortOrder
-            ).fold(
-                onSuccess = { updated ->
-                    _uiState.update {
-                        it.copy(
-                            isMutatingStop = false,
-                            activeTripDetail = updated,
-                            detailBannerMessage = "Added option \"$optionLabel\" to food poll",
-                            isDetailBannerError = false
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isMutatingStop = false,
-                            detailBannerMessage = err.message ?: "Could not add poll option.",
-                            isDetailBannerError = true
-                        )
-                    }
-                }
             )
         }
     }
@@ -547,8 +523,12 @@ class TripsViewModel(
         val stop = currentTrip.stops.firstOrNull { it.id == stopId } ?: return
         val day = currentTrip.days.firstOrNull { it.id == stop.dayId } ?: return
 
-        viewModelScope.launch {
-            _uiState.update { it.copy(isMutatingStop = true, detailBannerMessage = null) }
+        executeStopMutation(
+            trip = currentTrip,
+            selectedDayId = null,
+            successMessage = "Food poll is live for voting",
+            failureFallback = "Could not start food poll."
+        ) {
             tripRepository.upsertStop(
                 tripId = currentTrip.id,
                 dayId = day.id,
@@ -565,26 +545,6 @@ class TripsViewModel(
                     weatherLabel = stop.weatherLabel
                 ),
                 sortOrder = stop.sortOrder
-            ).fold(
-                onSuccess = { updated ->
-                    _uiState.update {
-                        it.copy(
-                            isMutatingStop = false,
-                            activeTripDetail = updated,
-                            detailBannerMessage = "Food poll is live for voting",
-                            isDetailBannerError = false
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isMutatingStop = false,
-                            detailBannerMessage = err.message ?: "Could not start food poll.",
-                            isDetailBannerError = true
-                        )
-                    }
-                }
             )
         }
     }
@@ -621,11 +581,15 @@ class TripsViewModel(
 
     fun onAddStop(dayId: String, dayDateIso: String, input: AddStopInput) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
-        if (_uiState.value.isMutatingStop || input.title.trim().isEmpty()) return
-
+        if (input.title.trim().isEmpty()) return
         val nextOrder = currentTrip.stops.count { it.dayId == dayId }
-        viewModelScope.launch {
-            _uiState.update { it.copy(isMutatingStop = true, detailBannerMessage = null) }
+
+        executeStopMutation(
+            trip = currentTrip,
+            selectedDayId = dayId,
+            successMessage = "Added \"${input.title.trim()}\" to schedule",
+            failureFallback = "Failed to add stop."
+        ) {
             tripRepository.upsertStop(
                 tripId = currentTrip.id,
                 dayId = dayId,
@@ -633,14 +597,40 @@ class TripsViewModel(
                 stopId = null,
                 input = input,
                 sortOrder = nextOrder
-            ).fold(
+            )
+        }
+    }
+
+    fun onDeleteStop(stopId: String) {
+        val currentTrip = _uiState.value.activeTripDetail ?: return
+        executeStopMutation(
+            trip = currentTrip,
+            selectedDayId = null,
+            successMessage = null,
+            failureFallback = "Failed to remove stop."
+        ) {
+            tripRepository.deleteStop(currentTrip.id, stopId)
+        }
+    }
+
+    private fun executeStopMutation(
+        trip: TripDetail,
+        selectedDayId: String?,
+        successMessage: String?,
+        failureFallback: String,
+        mutation: suspend (TripDetail) -> Result<TripDetail>
+    ) {
+        if (_uiState.value.isMutatingStop) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isMutatingStop = true, detailBannerMessage = null) }
+            mutation(trip).fold(
                 onSuccess = { updated ->
-                    _uiState.update {
-                        it.copy(
+                    _uiState.update { state ->
+                        state.copy(
                             isMutatingStop = false,
                             activeTripDetail = updated,
-                            selectedDetailDayId = dayId,
-                            detailBannerMessage = "Added \"${input.title.trim()}\" to schedule",
+                            selectedDetailDayId = selectedDayId ?: state.selectedDetailDayId,
+                            detailBannerMessage = successMessage,
                             isDetailBannerError = false
                         )
                     }
@@ -649,7 +639,7 @@ class TripsViewModel(
                     _uiState.update {
                         it.copy(
                             isMutatingStop = false,
-                            detailBannerMessage = err.message ?: "Failed to add stop.",
+                            detailBannerMessage = err.message ?: failureFallback,
                             isDetailBannerError = true
                         )
                     }
@@ -658,32 +648,10 @@ class TripsViewModel(
         }
     }
 
-    fun onDeleteStop(stopId: String) {
-        val currentTrip = _uiState.value.activeTripDetail ?: return
-        if (_uiState.value.isMutatingStop) return
-
-        viewModelScope.launch {
-            _uiState.update { it.copy(isMutatingStop = true, detailBannerMessage = null) }
-            tripRepository.deleteStop(currentTrip.id, stopId).fold(
-                onSuccess = { updated ->
-                    _uiState.update {
-                        it.copy(
-                            isMutatingStop = false,
-                            activeTripDetail = updated
-                        )
-                    }
-                },
-                onFailure = { err ->
-                    _uiState.update {
-                        it.copy(
-                            isMutatingStop = false,
-                            detailBannerMessage = err.message ?: "Failed to remove stop.",
-                            isDetailBannerError = true
-                        )
-                    }
-                }
-            )
-        }
+    private fun coerceEndDateAfterStart(startIso: String, currentEndIso: String): String {
+        val start = runCatching { LocalDate.parse(startIso) }.getOrNull() ?: return currentEndIso
+        val end = runCatching { LocalDate.parse(currentEndIso) }.getOrNull()
+        return if (end == null || end.isBefore(start)) start.plusDays(4).toString() else currentEndIso
     }
 
     fun onDismissDetailBanner() {

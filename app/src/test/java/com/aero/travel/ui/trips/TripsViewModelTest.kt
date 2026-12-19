@@ -181,4 +181,64 @@ class TripsViewModelTest {
         val converted = viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == plainFoodStop.id }
         assertEquals("Tea Dessert Vote", converted.foodPoll?.question)
     }
+
+    @Test
+    fun validateAndBuildAddStopInput_enforcesFoodPollAndTransitFieldsCleanly() {
+        val missingOptions = validateAndBuildAddStopInput(
+            dayLabel = "Arashiyama",
+            selectedType = TripStopType.FOOD,
+            createFoodPoll = true,
+            title = "",
+            notes = "",
+            timeHhMm = "12:30",
+            confirmation = "",
+            transitOriginCode = "",
+            transitDestCode = "",
+            transitCarrier = "",
+            pollQuestion = "Lunch Vote?",
+            optionALabel = "Soba",
+            optionBLabel = "",
+            optionCLabel = ""
+        )
+        assertTrue(missingOptions.isFailure)
+
+        val validPoll = validateAndBuildAddStopInput(
+            dayLabel = "Arashiyama",
+            selectedType = TripStopType.FOOD,
+            createFoodPoll = true,
+            title = "",
+            notes = "Riverfront lunch",
+            timeHhMm = "12:30",
+            confirmation = "",
+            transitOriginCode = "",
+            transitDestCode = "",
+            transitCarrier = "",
+            pollQuestion = "Lunch Vote?",
+            optionALabel = "Soba",
+            optionBLabel = "Kaiseki",
+            optionCLabel = "Ramen"
+        ).getOrThrow()
+        assertEquals("Lunch Vote?", validPoll.title)
+        assertEquals(3, validPoll.foodPoll?.options?.size)
+        assertEquals("GROUP POLL", validPoll.districtLabel)
+
+        val validTransit = validateAndBuildAddStopInput(
+            dayLabel = "Arashiyama",
+            selectedType = TripStopType.TRANSIT,
+            createFoodPoll = false,
+            title = "Haruka Express",
+            notes = "Car 4",
+            timeHhMm = "08:45",
+            confirmation = "JR-9482",
+            transitOriginCode = "KIX",
+            transitDestCode = "KYT",
+            transitCarrier = "HARUKA #18",
+            pollQuestion = "",
+            optionALabel = "",
+            optionBLabel = "",
+            optionCLabel = ""
+        ).getOrThrow()
+        assertEquals("KIX", validTransit.transitMeta?.originCode)
+        assertEquals("KYT", validTransit.transitMeta?.destinationCode)
+    }
 }
