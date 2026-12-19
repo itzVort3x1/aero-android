@@ -22,7 +22,11 @@ sealed interface AeroRoute {
     data class EmptyTrips(val session: AuthSession) : AeroRoute
     data class TripsDeck(val session: AuthSession) : AeroRoute
     data class AddTripByoAi(val session: AuthSession) : AeroRoute
-    data class TripDetail(val session: AuthSession, val tripId: String) : AeroRoute
+    data class TripDetail(
+        val session: AuthSession,
+        val tripId: String,
+        val workspaceTab: AeroWorkspaceTab = AeroWorkspaceTab.PLAN
+    ) : AeroRoute
     data class Profile(val session: AuthSession) : AeroRoute
     data class KyotoDemoPreview(val returnToProfileSession: AuthSession? = null) : AeroRoute
 }

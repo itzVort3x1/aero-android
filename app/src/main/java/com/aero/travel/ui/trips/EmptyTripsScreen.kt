@@ -36,11 +36,13 @@ import com.aero.travel.domain.trips.SampleRouteTemplate
 import com.aero.travel.ui.components.AeroDashedGlassCard
 import com.aero.travel.ui.components.AeroFeedbackBanner
 import com.aero.travel.ui.components.AeroGradientButton
+import com.aero.travel.ui.components.AeroPinnedWorkspaceShell
 import com.aero.travel.ui.components.AeroRouteSummaryRowCard
-import com.aero.travel.ui.components.AeroScreenShell
 import com.aero.travel.ui.components.AeroSecondaryButton
 import com.aero.travel.ui.components.AeroStatusPill
+import com.aero.travel.ui.components.AeroWorkspaceBottomBar
 import com.aero.travel.ui.components.AeroWorkspaceTopHeader
+import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 
@@ -60,14 +62,23 @@ fun EmptyTripsScreen(
     onOpenScanOrPastePass: () -> Unit,
     onCloneSampleRoute: (SampleRouteTemplate) -> Unit,
     onOpenProfile: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSelectWorkspaceTab: (AeroWorkspaceTab) -> Unit = {}
 ) {
     val palette = AeroTheme.colors
     val firstName = session.user.displayName.trim()
         .substringBefore(' ')
         .ifBlank { "Traveler" }
 
-    AeroScreenShell(modifier = modifier.testTag("empty_trips_screen")) {
+    AeroPinnedWorkspaceShell(
+        modifier = modifier.testTag("empty_trips_screen"),
+        pinnedBottomBar = {
+            AeroWorkspaceBottomBar(
+                activeTab = AeroWorkspaceTab.TRIPS,
+                onSelectTab = onSelectWorkspaceTab
+            )
+        }
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.Center

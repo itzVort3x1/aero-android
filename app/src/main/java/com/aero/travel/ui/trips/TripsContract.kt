@@ -6,7 +6,9 @@ import com.aero.travel.data.trips.SampleRouteCatalog
 import com.aero.travel.domain.trips.AiDraftTrip
 import com.aero.travel.domain.trips.AiPromptBundle
 import com.aero.travel.domain.trips.BudgetTier
+import com.aero.travel.domain.trips.OnlineViewer
 import com.aero.travel.domain.trips.SampleRouteTemplate
+import com.aero.travel.domain.trips.ShareLinkInfo
 import com.aero.travel.domain.trips.TripDetail
 import com.aero.travel.domain.trips.TripSummary
 import java.time.LocalDate
@@ -50,11 +52,17 @@ data class TripsUiState(
     val isSavingByoTrip: Boolean = false,
     val byoError: String? = null,
 
-    // Active Trip Detail ("Plan" starter)
+    // Active Trip Detail ("Plan" / Workspace tabs)
     val activeTripDetail: TripDetail? = null,
     val selectedDetailDayId: String? = null,
+    val onlineViewers: List<OnlineViewer> = emptyList(),
     val isLoadingDetail: Boolean = false,
     val isMutatingStop: Boolean = false,
     val detailBannerMessage: String? = null,
-    val isDetailBannerError: Boolean = false
+    val isDetailBannerError: Boolean = false,
+
+    // Share Link sheet state
+    val isGeneratingShareLink: Boolean = false,
+    val shareLinkInfo: ShareLinkInfo? = null,
+    val shareError: String? = null
 )

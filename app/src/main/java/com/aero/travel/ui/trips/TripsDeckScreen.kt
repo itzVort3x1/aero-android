@@ -21,11 +21,13 @@ import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.trips.TripSummary
 import com.aero.travel.ui.components.AeroExpeditionHeroCard
 import com.aero.travel.ui.components.AeroFeedbackBanner
+import com.aero.travel.ui.components.AeroPinnedWorkspaceShell
 import com.aero.travel.ui.components.AeroRouteSummaryRowCard
-import com.aero.travel.ui.components.AeroScreenShell
 import com.aero.travel.ui.components.AeroSecondaryButton
 import com.aero.travel.ui.components.AeroStatusPill
+import com.aero.travel.ui.components.AeroWorkspaceBottomBar
 import com.aero.travel.ui.components.AeroWorkspaceTopHeader
+import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTheme
 
 /**
@@ -44,60 +46,20 @@ fun TripsDeckScreen(
     onOpenBlankTrip: () -> Unit,
     onRefreshTrips: () -> Unit,
     onOpenProfile: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onSelectWorkspaceTab: (AeroWorkspaceTab) -> Unit = {}
 ) {
     val palette = AeroTheme.colors
     val featured = trips.firstOrNull()
     val secondaryTrips = if (trips.size > 1) trips.drop(1) else emptyList()
 
-    AeroScreenShell(
+    AeroPinnedWorkspaceShell(
         modifier = modifier.testTag("trips_deck_screen"),
-        bottomBar = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                AeroSecondaryButton(
-                    onClick = onOpenBlankTrip,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("deck_add_blank_trip_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "+ New Trip",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                        color = palette.primaryText
-                    )
-                }
-
-                AeroSecondaryButton(
-                    onClick = onRefreshTrips,
-                    enabled = !isRefreshing,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("deck_refresh_trips_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        tint = palette.accent,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isRefreshing) "Syncing..." else "Sync Trips",
-                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
-                        color = palette.primaryText
-                    )
-                }
-            }
+        pinnedBottomBar = {
+            AeroWorkspaceBottomBar(
+                activeTab = AeroWorkspaceTab.TRIPS,
+                onSelectTab = onSelectWorkspaceTab
+            )
         }
     ) {
         Row(
@@ -157,6 +119,52 @@ fun TripsDeckScreen(
                 onClick = { onOpenTrip(trip) },
                 modifier = Modifier.testTag("trip_card_${trip.id}")
             )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            AeroSecondaryButton(
+                onClick = onOpenBlankTrip,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("deck_add_blank_trip_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "+ New Trip",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    color = palette.primaryText
+                )
+            }
+
+            AeroSecondaryButton(
+                onClick = onRefreshTrips,
+                enabled = !isRefreshing,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("deck_refresh_trips_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = if (isRefreshing) "Syncing..." else "Sync Trips",
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp),
+                    color = palette.primaryText
+                )
+            }
         }
     }
 }

@@ -3,7 +3,10 @@ package com.aero.travel.ui.trips
 import com.aero.travel.data.trips.DraftParseResult
 import com.aero.travel.data.trips.SampleRouteCatalog
 import com.aero.travel.domain.trips.AddStopInput
+import com.aero.travel.domain.trips.FoodPoll
+import com.aero.travel.domain.trips.FoodPollOption
 import com.aero.travel.domain.trips.InMemoryTripRepository
+import com.aero.travel.domain.trips.TripRole
 import com.aero.travel.domain.trips.TripStopType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -127,5 +130,55 @@ class TripsViewModelTest {
         assertNotNull(savedTripId)
         assertEquals(1, viewModel.uiState.value.trips.size)
         assertEquals(secondBefore, viewModel.uiState.value.activeTripDetail?.stops?.first()?.title)
+    }
+
+    @Test
+    fun foodPollVotingAddOptionAndShareLink_updateDetailState() = runTest(testDispatcher) {
+        val repo = InMemoryTripRepository()
+        val viewModel = TripsViewModel(repo)
+        val kyotoTemplate = SampleRouteCatalog.templates().first()
+
+        viewModel.onCloneSampleRoute(kyotoTemplate) {}
+        runCurrent()
+
+        val initial = viewModel.uiState.value.activeTripDetail!!
+        val pollStop = initial.stops.first { it.foodPoll != null }
+        assertEquals("A", pollStop.foodPoll?.selectedOptionId)
+        assertEquals(75, pollStop.foodPoll?.percentageFor(pollStop.foodPoll!!.options[0]))
+
+        viewModel.onVoteFoodPoll(pollStop.id, "B")
+        runCurrent()
+        val afterVote = viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == pollStop.id }.foodPoll!!
+        assertEquals("B", afterVote.selectedOptionId)
+        assertEquals(50, afterVote.percentageFor(afterVote.options[0]))
+        assertEquals(50, afterVote.percentageFor(afterVote.options[1]))
+
+        viewModel.onAddFoodPollOption(pollStop.id, "Gion Matcha Cafe")
+        runCurrent()
+        val afterOption = viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == pollStop.id }.foodPoll!!
+        assertEquals(3, afterOption.options.size)
+        assertEquals("Gion Matcha Cafe", afterOption.options[2].label)
+
+        viewModel.onCreateShareLink(TripRole.COMMENTER)
+        runCurrent()
+        val shareInfo = viewModel.uiState.value.shareLinkInfo
+        assertNotNull(shareInfo)
+        assertEquals(TripRole.COMMENTER, shareInfo?.role)
+
+        // Create poll directly on plain FOOD stop
+        val plainFoodStop = viewModel.uiState.value.activeTripDetail!!.stops.first {
+            it.stopType == TripStopType.FOOD && it.foodPoll == null
+        }
+        viewModel.onCreateFoodPollForStop(
+            plainFoodStop.id,
+            FoodPoll(
+                question = "Tea Dessert Vote",
+                options = listOf(FoodPollOption("A", "Parfait"), FoodPollOption("B", "Kakigori")),
+                selectedOptionId = "A"
+            )
+        )
+        runCurrent()
+        val converted = viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == plainFoodStop.id }
+        assertEquals("Tea Dessert Vote", converted.foodPoll?.question)
     }
 }

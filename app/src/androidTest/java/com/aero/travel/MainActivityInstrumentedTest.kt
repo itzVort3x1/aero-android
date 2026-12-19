@@ -3,6 +3,7 @@ package com.aero.travel
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -21,5 +22,6 @@ class MainActivityInstrumentedTest {
         composeRule.onNodeWithTag("login_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("kyoto_demo_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("kyoto_demo_preview").assertIsDisplayed()
+        composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
     }
 }

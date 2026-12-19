@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
@@ -133,6 +134,65 @@ fun AeroScreenShell(
                     )
                 }
             }
+        }
+    }
+}
+
+/**
+ * Edge-to-edge workspace container that keeps primary content scrollable above a
+ * permanently pinned thumb-zone bottom bar (such as day switcher + 5-tab navigation dock).
+ */
+@Composable
+fun AeroPinnedWorkspaceShell(
+    modifier: Modifier = Modifier,
+    showTopographicBackdrop: Boolean = true,
+    pinnedBottomBar: @Composable ColumnScope.() -> Unit,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = AeroTheme.colors
+    val spacing = AeroTheme.spacing
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(palette.background)
+    ) {
+        if (showTopographicBackdrop) {
+            TopographicContourBackdrop()
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(
+                        horizontal = spacing.screenHorizontal,
+                        vertical = spacing.md
+                    ),
+                verticalArrangement = Arrangement.spacedBy(spacing.md),
+                content = content
+            )
+
+            HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.background.copy(alpha = 0.94f))
+                    .padding(
+                        horizontal = spacing.screenHorizontal,
+                        vertical = spacing.sm
+                    ),
+                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = pinnedBottomBar
+            )
         }
     }
 }

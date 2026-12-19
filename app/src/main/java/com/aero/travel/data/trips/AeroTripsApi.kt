@@ -3,6 +3,8 @@ package com.aero.travel.data.trips
 import com.aero.travel.domain.trips.AiDraftDay
 import com.aero.travel.domain.trips.AiDraftStop
 import com.aero.travel.domain.trips.AiDraftTrip
+import com.aero.travel.domain.trips.OnlineViewer
+import com.aero.travel.domain.trips.StopRichMetadataCodec
 import com.aero.travel.domain.trips.TripDay
 import com.aero.travel.domain.trips.TripDetail
 import com.aero.travel.domain.trips.TripRole
@@ -147,8 +149,34 @@ data class SyncBatchResponseDto(
     val appliedCount: Int = 0
 )
 
+@Serializable
+data class PresenceHeartbeatRequestDto(
+    val activeScreen: String = "timeline"
+)
+
+@Serializable
+data class OnlineViewerDto(
+    val userId: String = "",
+    val displayName: String = "",
+    val activeScreen: String = ""
+)
+
+@Serializable
+data class ShareLinkRequestDto(
+    val role: String,
+    val validForHours: Long = 168L
+)
+
+@Serializable
+data class ShareLinkResponseDto(
+    val token: String = "",
+    val sharePath: String = "",
+    val expiresAt: String = ""
+)
+
 /**
- * Retrofit contract matching aero-backend TripController & AiDraftImportController.
+ * Retrofit contract matching aero-backend TripController, AiDraftImportController,
+ * PresenceController, and ShareController.
  */
 interface AeroTripsApi {
     @GET("api/trips")
@@ -174,6 +202,18 @@ interface AeroTripsApi {
 
     @POST("api/trips/import/ai-json")
     suspend fun importFromStructuredJson(@Body request: DraftTripPayloadDto): TripDetailResponseDto
+
+    @POST("api/trips/{tripId}/presence/heartbeat")
+    suspend fun heartbeatPresence(
+        @Path("tripId") tripId: String,
+        @Body request: PresenceHeartbeatRequestDto
+    ): List<OnlineViewerDto>
+
+    @POST("api/trips/{tripId}/share-link")
+    suspend fun createShareLink(
+        @Path("tripId") tripId: String,
+        @Body request: ShareLinkRequestDto
+    ): ShareLinkResponseDto
 }
 
 fun TripEntityDto.toDomain(): TripSummary = TripSummary(
@@ -186,7 +226,7 @@ fun TripEntityDto.toDomain(): TripSummary = TripSummary(
     isTemplate = template
 )
 
-fun TripDetailResponseDto.toDomain(): TripDetail = TripDetail(
+fun TripDetailResponseDto.toDomain(localPollVotes: Map<String, String> = emptyMap()): TripDetail = TripDetail(
     id = id,
     title = title,
     destination = destination,
@@ -203,18 +243,29 @@ fun TripDetailResponseDto.toDomain(): TripDetail = TripDetail(
         )
     },
     stops = stops.map { s ->
+        val decoded = StopRichMetadataCodec.decode(s.notes)
+        val mergedPoll = decoded.foodPoll?.let { poll ->
+            val savedOption = localPollVotes[s.id]
+            if (savedOption != null) poll.withVote(savedOption) else poll
+        }
         TripStop(
             id = s.id,
             dayId = s.dayId,
             stopType = TripStopType.fromWire(s.stopType),
             title = s.title,
-            notes = s.notes,
+            notes = decoded.visibleNotes,
             startTimeIso = s.startTime,
             endTimeIso = s.endTime,
             latitude = s.latitude,
             longitude = s.longitude,
-            confirmationCode = s.confirmationCode,
-            sortOrder = s.sortOrder
+            confirmationCode = s.confirmationCode?.ifBlank { null } ?: decoded.fallbackConfirmationCode,
+            sortOrder = s.sortOrder,
+            foodPoll = mergedPoll,
+            transitMeta = decoded.transitMeta,
+            districtLabel = decoded.districtLabel,
+            weatherLabel = decoded.weatherLabel,
+            photoTimestamps = decoded.photoTimestamps,
+            exifExtraCount = decoded.exifExtraCount
         )
     }
 )
@@ -229,10 +280,20 @@ fun AiDraftTrip.toDto(): DraftTripPayloadDto = DraftTripPayloadDto(
             dayNumber = day.dayNumber,
             label = day.label,
             stops = day.stops.map { stop ->
+                val encodedNotes = StopRichMetadataCodec.encode(
+                    visibleNotes = stop.notes,
+                    foodPoll = stop.foodPoll,
+                    transitMeta = stop.transitMeta,
+                    districtLabel = stop.districtLabel,
+                    weatherLabel = stop.weatherLabel,
+                    photoTimestamps = stop.photoTimestamps,
+                    exifExtraCount = stop.exifExtraCount,
+                    fallbackConfirmationCode = stop.confirmationCode
+                )
                 DraftStopPayloadDto(
                     stopType = stop.stopType.code,
                     title = stop.title,
-                    notes = stop.notes,
+                    notes = encodedNotes,
                     startTime = stop.startTime,
                     endTime = stop.endTime,
                     latitude = stop.latitude,
@@ -241,6 +302,12 @@ fun AiDraftTrip.toDto(): DraftTripPayloadDto = DraftTripPayloadDto(
             }
         )
     }
+)
+
+fun OnlineViewerDto.toDomain(): OnlineViewer = OnlineViewer(
+    userId = userId,
+    displayName = displayName.ifBlank { "Traveler" },
+    activeScreen = activeScreen.ifBlank { "timeline" }
 )
 
 fun DraftTripPayloadDto.toDomain(): AiDraftTrip = AiDraftTrip(
@@ -253,14 +320,22 @@ fun DraftTripPayloadDto.toDomain(): AiDraftTrip = AiDraftTrip(
             dayNumber = day.dayNumber,
             label = day.label?.ifBlank { null } ?: "Day ${day.dayNumber}",
             stops = day.stops.map { stop ->
+                val decoded = StopRichMetadataCodec.decode(stop.notes)
                 AiDraftStop(
                     stopType = TripStopType.fromWire(stop.stopType),
                     title = stop.title,
-                    notes = stop.notes,
+                    notes = decoded.visibleNotes,
                     startTime = stop.startTime,
                     endTime = stop.endTime,
                     latitude = stop.latitude,
-                    longitude = stop.longitude
+                    longitude = stop.longitude,
+                    confirmationCode = decoded.fallbackConfirmationCode,
+                    foodPoll = decoded.foodPoll,
+                    transitMeta = decoded.transitMeta,
+                    districtLabel = decoded.districtLabel,
+                    weatherLabel = decoded.weatherLabel,
+                    photoTimestamps = decoded.photoTimestamps,
+                    exifExtraCount = decoded.exifExtraCount
                 )
             }
         )

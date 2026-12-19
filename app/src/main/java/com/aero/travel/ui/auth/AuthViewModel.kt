@@ -21,6 +21,7 @@ import com.aero.travel.domain.preferences.UserPreferencesRepository
 import com.aero.travel.domain.trips.TripRepository
 import com.aero.travel.domain.trips.TripSummary
 import com.aero.travel.ui.navigation.AeroRoute
+import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroThemeMode
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -306,9 +307,24 @@ class AuthViewModel(
         _uiState.update { it.copy(route = AeroRoute.AddTripByoAi(session)) }
     }
 
-    fun openTripDetail(tripId: String) {
+    fun openTripDetail(tripId: String, workspaceTab: AeroWorkspaceTab = AeroWorkspaceTab.PLAN) {
         val session = activeSessionFrom(_uiState.value.route) ?: return
-        _uiState.update { it.copy(route = AeroRoute.TripDetail(session, tripId)) }
+        _uiState.update { it.copy(route = AeroRoute.TripDetail(session, tripId, workspaceTab)) }
+    }
+
+    fun switchTripWorkspaceTab(tab: AeroWorkspaceTab, tripId: String?) {
+        val session = activeSessionFrom(_uiState.value.route) ?: return
+        if (tab == AeroWorkspaceTab.TRIPS) {
+            navigateToTripsHome()
+            return
+        }
+        val currentRouteTripId = (_uiState.value.route as? AeroRoute.TripDetail)?.tripId
+        val targetTripId = tripId ?: currentRouteTripId ?: tripRepository?.trips?.value?.firstOrNull()?.id
+        if (targetTripId != null) {
+            _uiState.update { it.copy(route = AeroRoute.TripDetail(session, targetTripId, tab)) }
+        } else {
+            navigateToTripsHome()
+        }
     }
 
     fun navigateToTripsHome() {
