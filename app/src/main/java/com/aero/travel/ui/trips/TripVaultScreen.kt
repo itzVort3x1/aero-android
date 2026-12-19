@@ -41,6 +41,7 @@ import com.aero.travel.ui.components.AeroGroupPollCard
 import com.aero.travel.ui.components.AeroPinnedWorkspaceShell
 import com.aero.travel.ui.components.AeroWorkspaceBottomBar
 import com.aero.travel.ui.components.accentColor
+import com.aero.travel.ui.components.pollCardMetadataTag
 import com.aero.travel.ui.components.visualSpec
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTextStyles
@@ -235,7 +236,7 @@ private fun VaultPollsSection(
             categoryIcon = spec.icon,
             poll = poll,
             notes = stop.notes,
-            metadataTag = stop.confirmationCode?.let { "#$it" },
+            metadataTag = stop.pollCardMetadataTag(),
             isMutating = isMutatingStop,
             onVoteOption = { optId -> onVotePoll(stop.id, optId) },
             onAddOptionClick = null,

@@ -81,9 +81,9 @@ fun TripLiveScreen(
 
         AeroHeroCard(
             badgeLabel = "CURRENT STOP",
-            trailingTag = nextStop?.startTimeIso?.substringAfter('T')?.take(5) ?: "READY",
+            trailingTag = nextStop?.formattedTimeHhMm("READY") ?: "READY",
             headline = nextStop?.title ?: "Ready to plan stops",
-            subtitle = nextStop?.notes ?: "Switch to Plan to schedule stops or launch food polls."
+            subtitle = nextStop?.notes ?: "Switch to Plan to schedule stops or launch group polls."
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),

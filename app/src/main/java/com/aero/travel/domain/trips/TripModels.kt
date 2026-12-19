@@ -153,7 +153,28 @@ data class TripStop(
     val weatherLabel: String? = null,
     val photoTimestamps: List<String> = emptyList(),
     val exifExtraCount: Int = 0
-)
+) {
+    /** Extracts `HH:mm` from [startTimeIso] or returns [default] when unset. */
+    fun formattedTimeHhMm(default: String = "09:00"): String =
+        startTimeIso?.substringAfter('T', missingDelimiterValue = "")?.take(5)?.ifBlank { null } ?: default
+
+    /** Builds an [AddStopInput] preserving stop fields while applying optional overrides. */
+    fun toUpsertInput(
+        groupPollOverride: GroupPoll? = groupPoll,
+        titleOverride: String = title,
+        districtOverride: String? = districtLabel
+    ): AddStopInput = AddStopInput(
+        stopType = stopType,
+        title = titleOverride,
+        notes = notes,
+        timeHhMm = startTimeIso?.substringAfter('T', missingDelimiterValue = "")?.take(5)?.ifBlank { null },
+        confirmationCode = confirmationCode,
+        groupPoll = groupPollOverride,
+        transitMeta = transitMeta,
+        districtLabel = districtOverride,
+        weatherLabel = weatherLabel
+    )
+}
 
 data class TripDetail(
     val id: String,
@@ -165,6 +186,17 @@ data class TripDetail(
     val days: List<TripDay> = emptyList(),
     val stops: List<TripStop> = emptyList()
 ) {
+    /** Applies an optimistic or persisted [GroupPoll] vote to [stopId] without altering other stops. */
+    fun withPollVote(stopId: String, optionId: String): TripDetail = copy(
+        stops = stops.map { stop ->
+            if (stop.id == stopId && stop.groupPoll != null) {
+                stop.copy(groupPoll = stop.groupPoll.withVote(optionId))
+            } else {
+                stop
+            }
+        }
+    )
+
     fun toSummary(): TripSummary = TripSummary(
         id = id,
         title = title,

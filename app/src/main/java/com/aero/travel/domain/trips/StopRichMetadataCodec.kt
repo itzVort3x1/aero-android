@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Serializes optional rich itinerary metadata (group food polls, perforated transit leg details,
+ * Serializes optional rich itinerary metadata (universal group polls, perforated transit leg details,
  * district weather tags, EXIF photo preview stamps) cleanly inside backend stop notes so trips sync
  * with zero PostgreSQL schema breakage while stripping internal tags from visible UI copy.
  */
@@ -65,6 +65,18 @@ object StopRichMetadataCodec {
         val photoTimestamps: List<String> = emptyList(),
         val exifExtraCount: Int = 0,
         val fallbackConfirmationCode: String? = null
+    )
+
+    /** Convenience wrapper encoding all rich metadata fields from an existing [TripStop]. */
+    fun encodeStop(stop: TripStop, groupPollOverride: GroupPoll? = stop.groupPoll): String? = encode(
+        visibleNotes = stop.notes,
+        groupPoll = groupPollOverride,
+        transitMeta = stop.transitMeta,
+        districtLabel = stop.districtLabel,
+        weatherLabel = stop.weatherLabel,
+        photoTimestamps = stop.photoTimestamps,
+        exifExtraCount = stop.exifExtraCount,
+        fallbackConfirmationCode = stop.confirmationCode
     )
 
     fun encode(

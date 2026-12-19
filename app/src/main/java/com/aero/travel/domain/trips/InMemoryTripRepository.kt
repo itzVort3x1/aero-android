@@ -184,14 +184,7 @@ class InMemoryTripRepository(
     override suspend fun voteGroupPoll(tripId: String, stopId: String, optionId: String): Result<TripDetail> {
         forcedFailure?.let { return Result.failure(it) }
         val existing = details[tripId] ?: return Result.failure(IllegalStateException("Trip not found"))
-        val updatedStops = existing.stops.map { stop ->
-            if (stop.id == stopId && stop.groupPoll != null) {
-                stop.copy(groupPoll = stop.groupPoll.withVote(optionId))
-            } else {
-                stop
-            }
-        }
-        val updated = existing.copy(stops = updatedStops)
+        val updated = existing.withPollVote(stopId, optionId)
         storeDetail(updated)
         return Result.success(updated)
     }

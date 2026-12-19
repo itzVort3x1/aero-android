@@ -13,6 +13,7 @@ import com.aero.travel.domain.trips.SampleRouteTemplate
 import com.aero.travel.domain.trips.TripDetail
 import com.aero.travel.domain.trips.TripRepository
 import com.aero.travel.domain.trips.TripRole
+import com.aero.travel.domain.trips.TripStop
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -458,14 +459,7 @@ class TripsViewModel(
 
     fun onVotePoll(stopId: String, optionId: String) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
-        val optimisticStops = currentTrip.stops.map { stop ->
-            if (stop.id == stopId && stop.groupPoll != null) {
-                stop.copy(groupPoll = stop.groupPoll.withVote(optionId))
-            } else {
-                stop
-            }
-        }
-        _uiState.update { it.copy(activeTripDetail = currentTrip.copy(stops = optimisticStops)) }
+        _uiState.update { it.copy(activeTripDetail = currentTrip.withPollVote(stopId, optionId)) }
 
         viewModelScope.launch {
             tripRepository.voteGroupPoll(currentTrip.id, stopId, optionId).fold(
@@ -489,33 +483,16 @@ class TripsViewModel(
         val stop = currentTrip.stops.firstOrNull { it.id == stopId } ?: return
         val updatedPoll = stop.groupPoll?.withAddedOption(optionLabel) ?: return
         if (updatedPoll == stop.groupPoll) return
-        val day = currentTrip.days.firstOrNull { it.id == stop.dayId } ?: return
 
-        executeStopMutation(
+        upsertPollOnStop(
             trip = currentTrip,
-            selectedDayId = null,
+            stop = stop,
+            poll = updatedPoll,
+            titleOverride = stop.title,
+            districtOverride = stop.districtLabel,
             successMessage = "Added option \"$optionLabel\" to poll",
             failureFallback = "Could not add poll option."
-        ) {
-            tripRepository.upsertStop(
-                tripId = currentTrip.id,
-                dayId = day.id,
-                dayDateIso = day.tripDate,
-                stopId = stop.id,
-                input = AddStopInput(
-                    stopType = stop.stopType,
-                    title = stop.title,
-                    notes = stop.notes,
-                    timeHhMm = stop.startTimeIso?.substringAfter('T')?.take(5),
-                    confirmationCode = stop.confirmationCode,
-                    groupPoll = updatedPoll,
-                    transitMeta = stop.transitMeta,
-                    districtLabel = stop.districtLabel,
-                    weatherLabel = stop.weatherLabel
-                ),
-                sortOrder = stop.sortOrder
-            )
-        }
+        )
     }
 
     fun onCreatePollForStop(stopId: String, poll: GroupPoll) {
@@ -523,28 +500,44 @@ class TripsViewModel(
         val stop = currentTrip.stops.firstOrNull { it.id == stopId } ?: return
         val day = currentTrip.days.firstOrNull { it.id == stop.dayId } ?: return
 
-        executeStopMutation(
+        upsertPollOnStop(
             trip = currentTrip,
-            selectedDayId = null,
+            stop = stop,
+            poll = poll,
+            titleOverride = poll.question,
+            districtOverride = day.label.uppercase(),
             successMessage = "Group poll is live for voting",
             failureFallback = "Could not start group poll."
+        )
+    }
+
+    private fun upsertPollOnStop(
+        trip: TripDetail,
+        stop: TripStop,
+        poll: GroupPoll,
+        titleOverride: String,
+        districtOverride: String?,
+        successMessage: String,
+        failureFallback: String
+    ) {
+        val day = trip.days.firstOrNull { it.id == stop.dayId } ?: return
+        val input = stop.toUpsertInput(
+            groupPollOverride = poll,
+            titleOverride = titleOverride,
+            districtOverride = districtOverride
+        )
+        executeStopMutation(
+            trip = trip,
+            selectedDayId = null,
+            successMessage = successMessage,
+            failureFallback = failureFallback
         ) {
             tripRepository.upsertStop(
-                tripId = currentTrip.id,
+                tripId = trip.id,
                 dayId = day.id,
                 dayDateIso = day.tripDate,
                 stopId = stop.id,
-                input = AddStopInput(
-                    stopType = stop.stopType,
-                    title = poll.question,
-                    notes = stop.notes,
-                    timeHhMm = stop.startTimeIso?.substringAfter('T')?.take(5),
-                    confirmationCode = stop.confirmationCode,
-                    groupPoll = poll,
-                    transitMeta = stop.transitMeta,
-                    districtLabel = day.label.uppercase(),
-                    weatherLabel = stop.weatherLabel
-                ),
+                input = input,
                 sortOrder = stop.sortOrder
             )
         }

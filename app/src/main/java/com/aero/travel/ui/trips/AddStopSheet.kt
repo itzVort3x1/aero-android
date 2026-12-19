@@ -19,6 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,7 @@ import com.aero.travel.ui.components.AeroGradientButton
 import com.aero.travel.ui.components.AeroModalSheetScaffold
 import com.aero.travel.ui.components.AeroSecondaryButton
 import com.aero.travel.ui.components.AeroSelectableChip
+import com.aero.travel.ui.components.TripStopCategoryVisualSpec
 import com.aero.travel.ui.components.accentColor
 import com.aero.travel.ui.components.aeroOutlinedTextFieldColors
 import com.aero.travel.ui.components.visualSpec
@@ -76,34 +78,25 @@ internal fun validateAndBuildAddStopInput(
     }
 
     if (enableGroupPoll) {
-        val cleanQuestion = pollQuestion.trim()
-        val optA = optionALabel.trim()
-        val optB = optionBLabel.trim()
-        val optC = optionCLabel.trim()
-        return when {
-            cleanQuestion.isEmpty() -> Result.failure(IllegalArgumentException("Enter a poll question."))
-            optA.isEmpty() || optB.isEmpty() ->
-                Result.failure(IllegalArgumentException("Enter at least Option A and Option B."))
-            else -> {
-                val options = buildList {
-                    add(PollOption("A", optA, baseVotes = 0))
-                    add(PollOption("B", optB, baseVotes = 0))
-                    if (optC.isNotEmpty()) add(PollOption("C", optC, baseVotes = 0))
-                }
-                Result.success(
-                    AddStopInput(
-                        stopType = selectedType,
-                        title = cleanQuestion,
-                        notes = notes.trim().ifBlank { null },
-                        timeHhMm = timeHhMm,
-                        confirmationCode = confirmation,
-                        groupPoll = GroupPoll(question = cleanQuestion, options = options, selectedOptionId = "A"),
-                        transitMeta = transitMeta,
-                        districtLabel = dayLabel.uppercase()
-                    )
-                )
-            }
-        }
+        val poll = buildValidatedGroupPoll(
+            question = pollQuestion,
+            optionALabel = optionALabel,
+            optionBLabel = optionBLabel,
+            optionCLabel = optionCLabel
+        ).getOrElse { return Result.failure(it) }
+
+        return Result.success(
+            AddStopInput(
+                stopType = selectedType,
+                title = poll.question,
+                notes = notes.trim().ifBlank { null },
+                timeHhMm = timeHhMm,
+                confirmationCode = confirmation,
+                groupPoll = poll,
+                transitMeta = transitMeta,
+                districtLabel = dayLabel.uppercase()
+            )
+        )
     }
 
     val cleanTitle = title.trim()
@@ -124,11 +117,35 @@ internal fun validateAndBuildAddStopInput(
     )
 }
 
+private fun buildValidatedGroupPoll(
+    question: String,
+    optionALabel: String,
+    optionBLabel: String,
+    optionCLabel: String
+): Result<GroupPoll> {
+    val cleanQuestion = question.trim()
+    val optA = optionALabel.trim()
+    val optB = optionBLabel.trim()
+    val optC = optionCLabel.trim()
+    return when {
+        cleanQuestion.isEmpty() -> Result.failure(IllegalArgumentException("Enter a poll question."))
+        optA.isEmpty() || optB.isEmpty() ->
+            Result.failure(IllegalArgumentException("Enter at least Option A and Option B."))
+        else -> {
+            val options = buildList {
+                add(PollOption("A", optA, baseVotes = 0))
+                add(PollOption("B", optB, baseVotes = 0))
+                if (optC.isNotEmpty()) add(PollOption("C", optC, baseVotes = 0))
+            }
+            Result.success(GroupPoll(question = cleanQuestion, options = options, selectedOptionId = "A"))
+        }
+    }
+}
+
 /**
  * Scrollable sheet for adding any itinerary stop category, with a universal Group Poll toggle
  * that works across Activity, Food, Hotel, and Transit stops.
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AddStopSheet(
     tripDestination: String,
@@ -139,7 +156,6 @@ fun AddStopSheet(
     onDismiss: () -> Unit,
     onSubmit: (AddStopInput) -> Unit
 ) {
-    val palette = AeroTheme.colors
     val fieldColors = aeroOutlinedTextFieldColors()
     var selectedType by remember(initialCategory) { mutableStateOf(initialCategory) }
     var enableGroupPoll by remember(initialPollMode) { mutableStateOf(initialPollMode) }
@@ -167,7 +183,7 @@ fun AddStopSheet(
         } else {
             "DAY ${day.dayNumber} • ${day.tripDate}"
         },
-        eyebrowColor = if (enableGroupPoll) categoryAccent else palette.accent,
+        eyebrowColor = if (enableGroupPoll) categoryAccent else AeroTheme.colors.accent,
         title = if (enableGroupPoll) "Create ${categorySpec.pollNoun} Poll" else "Add Stop",
         isDismissLocked = isSubmitting,
         onDismiss = onDismiss,
@@ -175,102 +191,33 @@ fun AddStopSheet(
         errorMessage = localError,
         onDismissError = { localError = null }
     ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            TripStopType.entries.forEach { type ->
-                AeroSelectableChip(
-                    label = type.displayLabel,
-                    isSelected = selectedType == type,
-                    onClick = {
-                        selectedType = type
-                        if (!timeEditedByUser) {
-                            timeHhMm = type.visualSpec().defaultTimeHhMm
-                        }
-                        localError = null
-                    },
-                    modifier = Modifier.testTag("stop_type_${type.code}")
-                )
+        StopCategorySelectorRow(
+            selectedType = selectedType,
+            onSelectType = { type ->
+                selectedType = type
+                if (!timeEditedByUser) timeHhMm = type.visualSpec().defaultTimeHhMm
+                localError = null
             }
-        }
+        )
 
-        AeroGlassCard(shape = AeroTheme.shapes.card) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Group Poll",
-                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
-                        color = palette.primaryText
-                    )
-                    Text(
-                        text = "Let trip members vote on ${categorySpec.pollNoun.lowercase()} options",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.mutedText
-                    )
-                }
-                Switch(
-                    checked = enableGroupPoll,
-                    onCheckedChange = { enableGroupPoll = it; localError = null },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = palette.ctaText,
-                        checkedTrackColor = categoryAccent
-                    ),
-                    modifier = Modifier.testTag("toggle_group_poll_switch")
-                )
-            }
-        }
+        GroupPollToggleCard(
+            categorySpec = categorySpec,
+            accentColor = categoryAccent,
+            checked = enableGroupPoll,
+            onCheckedChange = { enableGroupPoll = it; localError = null }
+        )
 
         if (enableGroupPoll) {
-            OutlinedTextField(
-                value = pollQuestion,
-                onValueChange = { pollQuestion = it; localError = null },
-                label = { Text("${categorySpec.pollNoun} Poll Question") },
-                placeholder = { Text(categorySpec.pollQuestionPlaceholder) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("group_poll_question_input")
-            )
-            OutlinedTextField(
-                value = optionALabel,
-                onValueChange = { optionALabel = it; localError = null },
-                label = { Text("Option A") },
-                placeholder = { Text(categorySpec.pollOptionAPlaceholder) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("group_poll_option_a_input")
-            )
-            OutlinedTextField(
-                value = optionBLabel,
-                onValueChange = { optionBLabel = it; localError = null },
-                label = { Text("Option B") },
-                placeholder = { Text(categorySpec.pollOptionBPlaceholder) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("group_poll_option_b_input")
-            )
-            OutlinedTextField(
-                value = optionCLabel,
-                onValueChange = { optionCLabel = it },
-                label = { Text("Option C (Optional)") },
-                placeholder = { Text(categorySpec.pollOptionCPlaceholder) },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("group_poll_option_c_input")
+            GroupPollFieldsSection(
+                categorySpec = categorySpec,
+                question = pollQuestion,
+                optionA = optionALabel,
+                optionB = optionBLabel,
+                optionC = optionCLabel,
+                onQuestionChange = { pollQuestion = it; localError = null },
+                onOptionAChange = { optionALabel = it; localError = null },
+                onOptionBChange = { optionBLabel = it; localError = null },
+                onOptionCChange = { optionCLabel = it }
             )
         } else {
             OutlinedTextField(
@@ -310,34 +257,13 @@ fun AddStopSheet(
         }
 
         if (selectedType == TripStopType.TRANSIT) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                OutlinedTextField(
-                    value = transitOriginCode,
-                    onValueChange = { transitOriginCode = it.uppercase().take(4) },
-                    label = { Text("From Code") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.weight(1f)
-                )
-                OutlinedTextField(
-                    value = transitDestCode,
-                    onValueChange = { transitDestCode = it.uppercase().take(4) },
-                    label = { Text("To Code") },
-                    singleLine = true,
-                    colors = fieldColors,
-                    modifier = Modifier.weight(1f)
-                )
-            }
-            OutlinedTextField(
-                value = transitCarrier,
-                onValueChange = { transitCarrier = it },
-                label = { Text("Carrier / Duration") },
-                singleLine = true,
-                colors = fieldColors,
-                modifier = Modifier.fillMaxWidth()
+            TransitMetadataFields(
+                originCode = transitOriginCode,
+                destCode = transitDestCode,
+                carrier = transitCarrier,
+                onOriginChange = { transitOriginCode = it.uppercase().take(4) },
+                onDestChange = { transitDestCode = it.uppercase().take(4) },
+                onCarrierChange = { transitCarrier = it }
             )
         }
 
@@ -351,55 +277,225 @@ fun AddStopSheet(
                 .testTag("add_stop_notes_input")
         )
 
+        AddStopSheetActions(
+            primaryLabel = if (enableGroupPoll) "Launch ${categorySpec.pollNoun} Poll" else "Save Stop",
+            isSubmitting = isSubmitting,
+            onDismiss = onDismiss,
+            onSubmit = {
+                validateAndBuildAddStopInput(
+                    dayLabel = day.label,
+                    selectedType = selectedType,
+                    enableGroupPoll = enableGroupPoll,
+                    title = title,
+                    notes = notes,
+                    timeHhMm = timeHhMm,
+                    confirmation = confirmation,
+                    transitOriginCode = transitOriginCode,
+                    transitDestCode = transitDestCode,
+                    transitCarrier = transitCarrier,
+                    pollQuestion = pollQuestion,
+                    optionALabel = optionALabel,
+                    optionBLabel = optionBLabel,
+                    optionCLabel = optionCLabel
+                ).fold(
+                    onSuccess = onSubmit,
+                    onFailure = { localError = it.message }
+                )
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun StopCategorySelectorRow(
+    selectedType: TripStopType,
+    onSelectType: (TripStopType) -> Unit
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        TripStopType.entries.forEach { type ->
+            AeroSelectableChip(
+                label = type.displayLabel,
+                isSelected = selectedType == type,
+                onClick = { onSelectType(type) },
+                modifier = Modifier.testTag("stop_type_${type.code}")
+            )
+        }
+    }
+}
+
+@Composable
+private fun GroupPollToggleCard(
+    categorySpec: TripStopCategoryVisualSpec,
+    accentColor: Color,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val palette = AeroTheme.colors
+    AeroGlassCard(shape = AeroTheme.shapes.card) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            AeroSecondaryButton(
-                onClick = onDismiss,
-                enabled = !isSubmitting,
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Cancel",
-                    style = MaterialTheme.typography.labelLarge,
+                    text = "Group Poll",
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 14.sp),
                     color = palette.primaryText
                 )
-            }
-
-            AeroGradientButton(
-                onClick = {
-                    validateAndBuildAddStopInput(
-                        dayLabel = day.label,
-                        selectedType = selectedType,
-                        enableGroupPoll = enableGroupPoll,
-                        title = title,
-                        notes = notes,
-                        timeHhMm = timeHhMm,
-                        confirmation = confirmation,
-                        transitOriginCode = transitOriginCode,
-                        transitDestCode = transitDestCode,
-                        transitCarrier = transitCarrier,
-                        pollQuestion = pollQuestion,
-                        optionALabel = optionALabel,
-                        optionBLabel = optionBLabel,
-                        optionCLabel = optionCLabel
-                    ).fold(
-                        onSuccess = onSubmit,
-                        onFailure = { localError = it.message }
-                    )
-                },
-                isLoading = isSubmitting,
-                modifier = Modifier
-                    .weight(1.3f)
-                    .testTag("submit_add_stop_button")
-            ) {
                 Text(
-                    text = if (enableGroupPoll) "Launch ${categorySpec.pollNoun} Poll" else "Save Stop",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = palette.ctaText
+                    text = "Let trip members vote on ${categorySpec.pollNoun.lowercase()} options",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.mutedText
                 )
             }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = palette.ctaText,
+                    checkedTrackColor = accentColor
+                ),
+                modifier = Modifier.testTag("toggle_group_poll_switch")
+            )
+        }
+    }
+}
+
+private data class PollOptionInputSpec(
+    val label: String,
+    val placeholder: String,
+    val value: String,
+    val testTag: String,
+    val onValueChange: (String) -> Unit
+)
+
+@Composable
+private fun GroupPollFieldsSection(
+    categorySpec: TripStopCategoryVisualSpec,
+    question: String,
+    optionA: String,
+    optionB: String,
+    optionC: String,
+    onQuestionChange: (String) -> Unit,
+    onOptionAChange: (String) -> Unit,
+    onOptionBChange: (String) -> Unit,
+    onOptionCChange: (String) -> Unit
+) {
+    val fieldColors = aeroOutlinedTextFieldColors()
+    OutlinedTextField(
+        value = question,
+        onValueChange = onQuestionChange,
+        label = { Text("${categorySpec.pollNoun} Poll Question") },
+        placeholder = { Text(categorySpec.pollQuestionPlaceholder) },
+        singleLine = true,
+        colors = fieldColors,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("group_poll_question_input")
+    )
+    val optionFields = listOf(
+        PollOptionInputSpec("Option A", categorySpec.pollOptionAPlaceholder, optionA, "group_poll_option_a_input", onOptionAChange),
+        PollOptionInputSpec("Option B", categorySpec.pollOptionBPlaceholder, optionB, "group_poll_option_b_input", onOptionBChange),
+        PollOptionInputSpec("Option C (Optional)", categorySpec.pollOptionCPlaceholder, optionC, "group_poll_option_c_input", onOptionCChange)
+    )
+    optionFields.forEach { spec ->
+        OutlinedTextField(
+            value = spec.value,
+            onValueChange = spec.onValueChange,
+            label = { Text(spec.label) },
+            placeholder = { Text(spec.placeholder) },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(spec.testTag)
+        )
+    }
+}
+
+@Composable
+private fun TransitMetadataFields(
+    originCode: String,
+    destCode: String,
+    carrier: String,
+    onOriginChange: (String) -> Unit,
+    onDestChange: (String) -> Unit,
+    onCarrierChange: (String) -> Unit
+) {
+    val fieldColors = aeroOutlinedTextFieldColors()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        OutlinedTextField(
+            value = originCode,
+            onValueChange = onOriginChange,
+            label = { Text("From Code") },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.weight(1f)
+        )
+        OutlinedTextField(
+            value = destCode,
+            onValueChange = onDestChange,
+            label = { Text("To Code") },
+            singleLine = true,
+            colors = fieldColors,
+            modifier = Modifier.weight(1f)
+        )
+    }
+    OutlinedTextField(
+        value = carrier,
+        onValueChange = onCarrierChange,
+        label = { Text("Carrier / Duration") },
+        singleLine = true,
+        colors = fieldColors,
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun AddStopSheetActions(
+    primaryLabel: String,
+    isSubmitting: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: () -> Unit
+) {
+    val palette = AeroTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        AeroSecondaryButton(
+            onClick = onDismiss,
+            enabled = !isSubmitting,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = "Cancel",
+                style = MaterialTheme.typography.labelLarge,
+                color = palette.primaryText
+            )
+        }
+        AeroGradientButton(
+            onClick = onSubmit,
+            isLoading = isSubmitting,
+            modifier = Modifier
+                .weight(1.3f)
+                .testTag("submit_add_stop_button")
+        ) {
+            Text(
+                text = primaryLabel,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = palette.ctaText
+            )
         }
     }
 }

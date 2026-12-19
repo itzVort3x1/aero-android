@@ -56,6 +56,7 @@ import com.aero.travel.ui.components.AeroTimelineSpineItem
 import com.aero.travel.ui.components.AeroTimelineStopCard
 import com.aero.travel.ui.components.AeroWorkspaceBottomBar
 import com.aero.travel.ui.components.accentColor
+import com.aero.travel.ui.components.pollCardMetadataTag
 import com.aero.travel.ui.components.visualSpec
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTextStyles
@@ -468,21 +469,19 @@ private fun TimelineStopRow(
     onPhotoStripClick: () -> Unit,
     onDeleteStop: (String) -> Unit
 ) {
-    val timePart = stop.startTimeIso?.substringAfter('T')?.take(5) ?: "09:00"
+    val timePart = stop.formattedTimeHhMm()
     val spec = stop.stopType.visualSpec()
 
     AeroTimelineSpineItem(nodeColor = nodeColor, isLastItem = isLast) {
         when {
             stop.groupPoll != null -> {
-                val badge = stop.transitMeta?.let { "${it.originCode} → ${it.destinationCode}" }
-                    ?: stop.confirmationCode?.let { "#$it" }
                 AeroGroupPollCard(
                     eyebrow = "$timePart • ${spec.pollEyebrowTag}",
                     accentColor = nodeColor,
                     categoryIcon = spec.icon,
                     poll = stop.groupPoll,
                     notes = stop.notes,
-                    metadataTag = badge,
+                    metadataTag = stop.pollCardMetadataTag(),
                     isMutating = isMutating,
                     onVoteOption = { optionId -> onVotePoll(stop.id, optionId) },
                     onAddOptionClick = { onAddPollOption(stop) },

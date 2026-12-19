@@ -85,7 +85,7 @@ fun SkeletonHandoffScreen(
 
 /**
  * Guest Kyoto Demo interactive Plan workspace reachable from "Explore Kyoto Demo (No Sign-In)".
- * Uses a local InMemoryTripRepository so food polls, QR passes, day switching, and + Stop work live offline.
+ * Uses a local InMemoryTripRepository so group polls, QR passes, day switching, and + Stop work live offline.
  */
 @Composable
 fun KyotoDemoPreviewScreen(
