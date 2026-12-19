@@ -3,10 +3,9 @@ package com.aero.travel.data.trips
 import com.aero.travel.domain.trips.AiDraftDay
 import com.aero.travel.domain.trips.AiDraftStop
 import com.aero.travel.domain.trips.AiDraftTrip
-import com.aero.travel.domain.trips.FoodPoll
-import com.aero.travel.domain.trips.FoodPollOption
+import com.aero.travel.domain.trips.GroupPoll
+import com.aero.travel.domain.trips.PollOption
 import com.aero.travel.domain.trips.SampleRouteTemplate
-import com.aero.travel.domain.trips.StopRichMetadataCodec
 import com.aero.travel.domain.trips.TransitStopMeta
 import com.aero.travel.domain.trips.TripStopType
 import kotlinx.serialization.json.Json
@@ -14,7 +13,7 @@ import java.time.LocalDate
 
 /**
  * Curated 1-tap cloneable sample expeditions from the AERO Travel PRD,
- * including perforated rail/transit passes, EXIF photo cues, and interactive group food polls.
+ * including perforated rail/transit passes, EXIF photo cues, and interactive group polls.
  */
 object SampleRouteCatalog {
 
@@ -114,11 +113,11 @@ object SampleRouteCatalog {
                         latitude = 35.0134,
                         longitude = 135.6762,
                         districtLabel = "GROUP POLL",
-                        foodPoll = FoodPoll(
+                        groupPoll = GroupPoll(
                             question = "Lunch Consensus: Soba or Kaiseki?",
                             options = listOf(
-                                FoodPollOption("A", "Yoshimura River Soba", baseVotes = 2),
-                                FoodPollOption("B", "Shoraian Tofu Kaiseki", baseVotes = 1)
+                                PollOption("A", "Yoshimura River Soba", baseVotes = 2),
+                                PollOption("B", "Shoraian Tofu Kaiseki", baseVotes = 1)
                             ),
                             selectedOptionId = "A"
                         )
@@ -180,11 +179,11 @@ object SampleRouteCatalog {
                         latitude = 35.0063,
                         longitude = 135.7707,
                         districtLabel = "GROUP POLL",
-                        foodPoll = FoodPoll(
+                        groupPoll = GroupPoll(
                             question = "Dinner Vote: Pontocho Izakaya or Obanzai?",
                             options = listOf(
-                                FoodPollOption("A", "Pontocho Yakitori Skewers", baseVotes = 2),
-                                FoodPollOption("B", "Kyoto Seasonal Obanzai", baseVotes = 1)
+                                PollOption("A", "Pontocho Yakitori Skewers", baseVotes = 2),
+                                PollOption("B", "Kyoto Seasonal Obanzai", baseVotes = 1)
                             ),
                             selectedOptionId = null
                         )
@@ -235,11 +234,11 @@ object SampleRouteCatalog {
                         latitude = 34.6687,
                         longitude = 135.5029,
                         districtLabel = "GROUP POLL",
-                        foodPoll = FoodPoll(
+                        groupPoll = GroupPoll(
                             question = "Dinner on Day 4: Osaka Street Food vs Wagyu Kaiseki?",
                             options = listOf(
-                                FoodPollOption("A", "Dotonbori Takoyaki & Okonomiyaki", baseVotes = 2),
-                                FoodPollOption("B", "Matsusakagyu Yakiniku M", baseVotes = 1)
+                                PollOption("A", "Dotonbori Takoyaki & Okonomiyaki", baseVotes = 2),
+                                PollOption("B", "Matsusakagyu Yakiniku M", baseVotes = 1)
                             ),
                             selectedOptionId = "A"
                         )
@@ -297,11 +296,11 @@ object SampleRouteCatalog {
                         latitude = 38.7071,
                         longitude = -9.1459,
                         districtLabel = "GROUP POLL",
-                        foodPoll = FoodPoll(
+                        groupPoll = GroupPoll(
                             question = "Lunch Consensus: Time Out Market or Ramiro?",
                             options = listOf(
-                                FoodPollOption("A", "Time Out Market Lisboa", baseVotes = 2),
-                                FoodPollOption("B", "Cervejaria Ramiro Seafood", baseVotes = 1)
+                                PollOption("A", "Time Out Market Lisboa", baseVotes = 2),
+                                PollOption("B", "Cervejaria Ramiro Seafood", baseVotes = 1)
                             ),
                             selectedOptionId = "A"
                         )

@@ -333,7 +333,7 @@ class AddTripScreensTest {
     }
 
     @Test
-    fun planTimeline_rendersPresenceRailPassFoodPollAndInteractiveVotingPlusCreation() {
+    fun planTimeline_rendersPresenceRailPassGroupPollAndUniversalPollCreation() {
         val repo = InMemoryTripRepository()
         val viewModel = TripsViewModel(repo)
         viewModel.onCloneSampleRoute(SampleRouteCatalog.templates().first()) {}
@@ -359,9 +359,9 @@ class AddTripScreensTest {
                         OnlineViewer("u-k", "Ken", "timeline"),
                         OnlineViewer("u-m", "Maya", "timeline")
                     ),
-                    onVoteFoodPoll = viewModel::onVoteFoodPoll,
-                    onAddFoodPollOption = viewModel::onAddFoodPollOption,
-                    onCreateFoodPollForStop = viewModel::onCreateFoodPollForStop
+                    onVotePoll = viewModel::onVotePoll,
+                    onAddPollOption = viewModel::onAddPollOption,
+                    onCreatePollForStop = viewModel::onCreatePollForStop
                 )
             }
         }
@@ -377,12 +377,12 @@ class AddTripScreensTest {
         composeRule.onNodeWithText("75%").performScrollTo().assertIsDisplayed()
 
         // Vote Option B -> percentages rebalance to 50% / 50%
-        val day1PollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.foodPoll != null }.id
-        composeRule.onNodeWithTag("food_poll_${day1PollStopId}_option_B").performScrollTo().performClick()
+        val day1PollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.groupPoll != null }.id
+        composeRule.onNodeWithTag("poll_${day1PollStopId}_option_B").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(
             "B",
-            viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == day1PollStopId }.foodPoll?.selectedOptionId
+            viewModel.uiState.value.activeTripDetail!!.stops.first { it.id == day1PollStopId }.groupPoll?.selectedOptionId
         )
 
         // Thumb-zone day switcher moves to Day 2
@@ -390,22 +390,42 @@ class AddTripScreensTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Day 2 • Fushimi & Uji").assertIsDisplayed()
 
-        // Add a brand-new Food Poll from + Stop bottom sheet
+        // + Stop offers the 4 categories + universal Group Poll toggle (no separate FOOD POLL category)
         composeRule.onNodeWithTag("add_stop_button").performClick()
         composeRule.onNodeWithTag("add_stop_sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("stop_type_FOOD_POLL").performScrollTo().performClick()
-        composeRule.onNodeWithTag("food_poll_question_input").performScrollTo().performTextInput("Tea Break Vote?")
-        composeRule.onNodeWithTag("food_poll_option_a_input").performScrollTo().performTextInput("Uji Matcha Parfait")
-        composeRule.onNodeWithTag("food_poll_option_b_input").performScrollTo().performTextInput("Hojicha Soft Serve")
+        assertEquals(0, composeRule.onAllNodes(hasTestTag("stop_type_FOOD_POLL")).fetchSemanticsNodes().size)
+        composeRule.onNodeWithTag("stop_type_ACTIVITY").performScrollTo().performClick()
+        composeRule.onNodeWithTag("toggle_group_poll_switch").performScrollTo().performClick()
+        composeRule.onNodeWithText("Create Activity Poll").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("group_poll_question_input").performScrollTo().performTextInput("Shrine Route Vote?")
+        composeRule.onNodeWithTag("group_poll_option_a_input").performScrollTo().performTextInput("Fushimi Inari")
+        composeRule.onNodeWithTag("group_poll_option_b_input").performScrollTo().performTextInput("Byodoin Temple")
         composeRule.onNodeWithTag("submit_add_stop_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("Tea Break Vote?").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Shrine Route Vote?").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("10:30 • ACTIVITY POLL").performScrollTo().assertIsDisplayed()
 
-        // Switch to Vault -> Food Votes tab & verify polls listed cleanly
+        // Also add a Transit Poll via the same universal Group Poll switch
+        composeRule.onNodeWithTag("add_stop_button").performClick()
+        composeRule.onNodeWithTag("add_stop_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("stop_type_TRANSIT").performScrollTo().performClick()
+        composeRule.onNodeWithTag("toggle_group_poll_switch").performScrollTo().performClick()
+        composeRule.onNodeWithText("Create Transit Poll").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("group_poll_question_input").performScrollTo().performTextInput("Evening Transfer Vote?")
+        composeRule.onNodeWithTag("group_poll_option_a_input").performScrollTo().performTextInput("Keihan Rapid")
+        composeRule.onNodeWithTag("group_poll_option_b_input").performScrollTo().performTextInput("JR Nara Line")
+        composeRule.onNodeWithTag("submit_add_stop_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithText("Evening Transfer Vote?").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("09:00 • TRANSIT POLL").performScrollTo().assertIsDisplayed()
+
+        // Switch to Vault -> Polls tab & verify all category polls listed cleanly
         composeRule.onNodeWithTag("bottom_tab_vault").performClick()
         composeRule.onNodeWithTag("trip_vault_screen").assertIsDisplayed()
         composeRule.onNodeWithTag("vault_tab_votes").performClick()
         composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Shrine Route Vote?").performScrollTo().assertIsDisplayed()
     }
 }

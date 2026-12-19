@@ -119,7 +119,7 @@ class AddTripInstrumentedTest {
                             OnlineViewer("u-k", "Ken", "timeline"),
                             OnlineViewer("u-m", "Maya", "timeline")
                         ),
-                        onVoteFoodPoll = viewModel::onVoteFoodPoll
+                        onVotePoll = viewModel::onVotePoll
                     )
                 }
             }
@@ -139,10 +139,10 @@ class AddTripInstrumentedTest {
         }
         composeRule.onNodeWithText("Autumn in Kyoto & Osaka").assertIsDisplayed()
         composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
-        val pollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.foodPoll != null }.id
-        composeRule.onNodeWithTag("food_poll_${pollStopId}_option_B").performScrollTo().performClick()
+        val pollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.groupPoll != null }.id
+        composeRule.onNodeWithTag("poll_${pollStopId}_option_B").performScrollTo().performClick()
         composeRule.waitUntil(timeoutMillis = 3_000L) {
-            viewModel.uiState.value.activeTripDetail?.stops?.first { it.id == pollStopId }?.foodPoll?.selectedOptionId == "B"
+            viewModel.uiState.value.activeTripDetail?.stops?.first { it.id == pollStopId }?.groupPoll?.selectedOptionId == "B"
         }
     }
 }

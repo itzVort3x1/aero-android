@@ -127,7 +127,7 @@ class RemoteTripRepository(
     private val cacheStore: TripCacheStore,
     private val authRepository: AuthRepository,
     private val errorParser: ApiErrorParser = ApiErrorParser(),
-    private val pollVoteStore: FoodPollVoteStore = InMemoryFoodPollVoteStore()
+    private val pollVoteStore: PollVoteStore = InMemoryPollVoteStore()
 ) : TripRepository {
 
     private val _trips = MutableStateFlow<List<TripSummary>>(emptyList())
@@ -229,14 +229,14 @@ class RemoteTripRepository(
         val resolvedStopId = stopId ?: UUID.randomUUID().toString()
         val encodedNotes = StopRichMetadataCodec.encode(
             visibleNotes = input.notes,
-            foodPoll = input.foodPoll,
+            groupPoll = input.groupPoll,
             transitMeta = input.transitMeta,
             districtLabel = input.districtLabel,
             weatherLabel = input.weatherLabel,
             fallbackConfirmationCode = input.confirmationCode
         )
-        if (input.foodPoll?.selectedOptionId != null) {
-            pollVoteStore.saveVote(resolvedStopId, input.foodPoll.selectedOptionId)
+        if (input.groupPoll?.selectedOptionId != null) {
+            pollVoteStore.saveVote(resolvedStopId, input.groupPoll.selectedOptionId)
         }
         val mutation = OutboxMutationDto(
             clientMutationId = UUID.randomUUID().toString(),
@@ -262,7 +262,7 @@ class RemoteTripRepository(
         syncMutationAndRefresh(tripId, mutation)
     }
 
-    override suspend fun voteFoodPoll(
+    override suspend fun voteGroupPoll(
         tripId: String,
         stopId: String,
         optionId: String
@@ -273,11 +273,11 @@ class RemoteTripRepository(
             ?: tripsApi.getTripDetail(tripId).also { cacheStore.saveDetail(it) }.toDomain(votes)
 
         val targetStop = detail.stops.firstOrNull { it.id == stopId }
-        val updatedPoll = targetStop?.foodPoll?.withVote(optionId)
+        val updatedPoll = targetStop?.groupPoll?.withVote(optionId)
         if (targetStop != null && updatedPoll != null && detail.viewerRole in setOf(TripRole.OWNER, TripRole.EDITOR)) {
             val updatedNotes = StopRichMetadataCodec.encode(
                 visibleNotes = targetStop.notes,
-                foodPoll = updatedPoll,
+                groupPoll = updatedPoll,
                 transitMeta = targetStop.transitMeta,
                 districtLabel = targetStop.districtLabel,
                 weatherLabel = targetStop.weatherLabel,
@@ -306,7 +306,7 @@ class RemoteTripRepository(
         }
         detail.copy(
             stops = detail.stops.map { s ->
-                if (s.id == stopId && s.foodPoll != null) s.copy(foodPoll = s.foodPoll.withVote(optionId)) else s
+                if (s.id == stopId && s.groupPoll != null) s.copy(groupPoll = s.groupPoll.withVote(optionId)) else s
             }
         )
     }

@@ -18,39 +18,44 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.aero.travel.domain.trips.FoodPoll
-import com.aero.travel.domain.trips.FoodPollOption
+import com.aero.travel.domain.trips.GroupPoll
+import com.aero.travel.domain.trips.PollOption
 import com.aero.travel.domain.trips.TripStop
+import com.aero.travel.domain.trips.TripStopType
 import com.aero.travel.ui.components.AeroGradientButton
 import com.aero.travel.ui.components.AeroModalSheetScaffold
 import com.aero.travel.ui.components.AeroSecondaryButton
+import com.aero.travel.ui.components.accentColor
 import com.aero.travel.ui.components.aeroOutlinedTextFieldColors
+import com.aero.travel.ui.components.visualSpec
 import com.aero.travel.ui.theme.AeroTheme
 
 /**
- * Converts an existing plain FOOD stop into an interactive A/B Food Poll in 1 step.
+ * Converts any existing non-poll stop (Activity, Food, Hotel, Transit) into an interactive Group Poll.
  */
 @Composable
-fun StartFoodPollSheet(
+fun StartGroupPollSheet(
     stop: TripStop,
     isSubmitting: Boolean,
     onDismiss: () -> Unit,
-    onLaunchPoll: (FoodPoll) -> Unit
+    onLaunchPoll: (GroupPoll) -> Unit
 ) {
     val palette = AeroTheme.colors
     val fieldColors = aeroOutlinedTextFieldColors()
-    var question by remember(stop.id) { mutableStateOf("Meal Vote: ${stop.title} or Alternative?") }
+    val spec = stop.stopType.visualSpec()
+    val accent = stop.stopType.accentColor()
+    var question by remember(stop.id) { mutableStateOf("${spec.pollNoun} Vote: ${stop.title} or Alternative?") }
     var optionA by remember(stop.id) { mutableStateOf(stop.title) }
     var optionB by remember(stop.id) { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     AeroModalSheetScaffold(
-        eyebrow = "GROUP FOOD POLL",
-        eyebrowColor = palette.warning,
+        eyebrow = spec.pollEyebrowTag,
+        eyebrowColor = accent,
         title = "Vote With Travel Group",
         isDismissLocked = isSubmitting,
         onDismiss = onDismiss,
-        sheetTestTag = "start_food_poll_sheet",
+        sheetTestTag = "start_group_poll_sheet",
         errorMessage = errorMsg,
         onDismissError = { errorMsg = null }
     ) {
@@ -72,7 +77,7 @@ fun StartFoodPollSheet(
             value = optionB,
             onValueChange = { optionB = it; errorMsg = null },
             label = { Text("Option B") },
-            placeholder = { Text("Alternative restaurant or cuisine") },
+            placeholder = { Text(spec.pollOptionBPlaceholder) },
             colors = fieldColors,
             modifier = Modifier
                 .fillMaxWidth()
@@ -98,11 +103,11 @@ fun StartFoodPollSheet(
                         errorMsg = "Fill out the question, Option A, and Option B."
                     } else {
                         onLaunchPoll(
-                            FoodPoll(
+                            GroupPoll(
                                 question = q,
                                 options = listOf(
-                                    FoodPollOption("A", a, baseVotes = 0),
-                                    FoodPollOption("B", b, baseVotes = 0)
+                                    PollOption("A", a, baseVotes = 0),
+                                    PollOption("B", b, baseVotes = 0)
                                 ),
                                 selectedOptionId = "A"
                             )
@@ -121,29 +126,31 @@ fun StartFoodPollSheet(
 }
 
 /**
- * Compact dialog for appending an additional restaurant/dish choice to an existing Food Poll.
+ * Dialog for appending an additional option to any category's active Group Poll.
  */
 @Composable
 fun AddPollOptionDialog(
+    stopType: TripStopType,
     pollQuestion: String,
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
     var optionText by remember { mutableStateOf("") }
     val palette = AeroTheme.colors
+    val spec = stopType.visualSpec()
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = palette.cardSolid,
         titleContentColor = palette.primaryText,
         textContentColor = palette.mutedText,
-        title = { Text("Add Food Option") },
+        title = { Text("Add ${spec.pollNoun} Option") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(pollQuestion, style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = optionText,
                     onValueChange = { optionText = it },
-                    label = { Text("Restaurant or Dish") },
+                    label = { Text("${spec.pollNoun} Choice") },
                     singleLine = true,
                     colors = aeroOutlinedTextFieldColors(),
                     modifier = Modifier

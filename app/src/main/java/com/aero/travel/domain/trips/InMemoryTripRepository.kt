@@ -103,7 +103,7 @@ class InMemoryTripRepository(
                     longitude = s.longitude,
                     confirmationCode = s.confirmationCode,
                     sortOrder = idx,
-                    foodPoll = s.foodPoll,
+                    groupPoll = s.groupPoll,
                     transitMeta = s.transitMeta,
                     districtLabel = s.districtLabel,
                     weatherLabel = s.weatherLabel,
@@ -160,7 +160,7 @@ class InMemoryTripRepository(
             longitude = existingStop?.longitude,
             confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
             sortOrder = sortOrder,
-            foodPoll = input.foodPoll,
+            groupPoll = input.groupPoll,
             transitMeta = input.transitMeta ?: existingStop?.transitMeta,
             districtLabel = input.districtLabel ?: existingStop?.districtLabel,
             weatherLabel = input.weatherLabel ?: existingStop?.weatherLabel,
@@ -181,12 +181,12 @@ class InMemoryTripRepository(
         return Result.success(updated)
     }
 
-    override suspend fun voteFoodPoll(tripId: String, stopId: String, optionId: String): Result<TripDetail> {
+    override suspend fun voteGroupPoll(tripId: String, stopId: String, optionId: String): Result<TripDetail> {
         forcedFailure?.let { return Result.failure(it) }
         val existing = details[tripId] ?: return Result.failure(IllegalStateException("Trip not found"))
         val updatedStops = existing.stops.map { stop ->
-            if (stop.id == stopId && stop.foodPoll != null) {
-                stop.copy(foodPoll = stop.foodPoll.withVote(optionId))
+            if (stop.id == stopId && stop.groupPoll != null) {
+                stop.copy(groupPoll = stop.groupPoll.withVote(optionId))
             } else {
                 stop
             }

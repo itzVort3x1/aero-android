@@ -44,7 +44,7 @@ fun TripLiveScreen(
 ) {
     val palette = AeroTheme.colors
     val nextStop = trip.stops.firstOrNull { it.stopType != TripStopType.TRANSIT } ?: trip.stops.firstOrNull()
-    val pollCount = trip.stops.count { it.foodPoll != null }
+    val pollCount = trip.stops.count { it.groupPoll != null }
 
     AeroPinnedWorkspaceShell(
         modifier = modifier.testTag("trip_live_screen"),
@@ -128,7 +128,7 @@ fun TripLiveScreen(
                     Text("✓ READY", style = AeroTextStyles.telemetryMono, color = palette.success)
                 }
                 Text(
-                    text = "✓ ${trip.days.size} Days  •  ${trip.stops.size} Stops  •  $pollCount Food Poll${if (pollCount == 1) "" else "s"}",
+                    text = "✓ ${trip.days.size} Days  •  ${trip.stops.size} Stops  •  $pollCount Group Poll${if (pollCount == 1) "" else "s"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.mutedText
                 )

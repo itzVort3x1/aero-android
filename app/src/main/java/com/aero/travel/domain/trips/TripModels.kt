@@ -74,41 +74,40 @@ data class TripDay(
     val label: String
 )
 
-data class FoodPollOption(
+data class PollOption(
     val id: String,
     val label: String,
     val baseVotes: Int = 0
 )
 
-data class FoodPoll(
+data class GroupPoll(
     val question: String,
-    val options: List<FoodPollOption>,
+    val options: List<PollOption>,
     val selectedOptionId: String? = null
 ) {
     val totalVotes: Int
         get() = options.sumOf { votesFor(it) }
 
-    fun votesFor(option: FoodPollOption): Int =
+    fun votesFor(option: PollOption): Int =
         option.baseVotes.coerceAtLeast(0) + if (selectedOptionId == option.id) 1 else 0
 
-    fun percentageFor(option: FoodPollOption): Int {
+    fun percentageFor(option: PollOption): Int {
         val total = totalVotes
         if (total <= 0) return 0
         return ((votesFor(option) * 100.0) / total).roundToInt()
     }
 
-    fun leadingOption(): FoodPollOption? =
+    fun leadingOption(): PollOption? =
         options.maxByOrNull { votesFor(it) }
 
-    fun withVote(optionId: String): FoodPoll =
+    fun withVote(optionId: String): GroupPoll =
         if (options.any { it.id == optionId }) copy(selectedOptionId = optionId) else this
 
-    fun withAddedOption(label: String): FoodPoll {
+    fun withAddedOption(label: String): GroupPoll {
         val cleanLabel = label.trim()
         if (cleanLabel.isEmpty()) return this
         val nextLetter = ('A' + options.size.coerceAtMost(25)).toString()
-        val id = nextLetter
-        return copy(options = options + FoodPollOption(id = id, label = cleanLabel, baseVotes = 0))
+        return copy(options = options + PollOption(id = nextLetter, label = cleanLabel, baseVotes = 0))
     }
 }
 
@@ -148,7 +147,7 @@ data class TripStop(
     val longitude: Double? = null,
     val confirmationCode: String? = null,
     val sortOrder: Int = 0,
-    val foodPoll: FoodPoll? = null,
+    val groupPoll: GroupPoll? = null,
     val transitMeta: TransitStopMeta? = null,
     val districtLabel: String? = null,
     val weatherLabel: String? = null,
@@ -205,7 +204,7 @@ data class AiDraftStop(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val confirmationCode: String? = null,
-    val foodPoll: FoodPoll? = null,
+    val groupPoll: GroupPoll? = null,
     val transitMeta: TransitStopMeta? = null,
     val districtLabel: String? = null,
     val weatherLabel: String? = null,
@@ -283,7 +282,7 @@ data class AddStopInput(
     val notes: String? = null,
     val timeHhMm: String? = null,
     val confirmationCode: String? = null,
-    val foodPoll: FoodPoll? = null,
+    val groupPoll: GroupPoll? = null,
     val transitMeta: TransitStopMeta? = null,
     val districtLabel: String? = null,
     val weatherLabel: String? = null

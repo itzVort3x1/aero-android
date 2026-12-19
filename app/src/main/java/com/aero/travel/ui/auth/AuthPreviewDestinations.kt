@@ -130,9 +130,9 @@ fun KyotoDemoPreviewScreen(
                 OnlineViewer("ken", "Ken", "timeline"),
                 OnlineViewer("maya", "Maya", "timeline")
             ),
-            onVoteFoodPoll = demoViewModel::onVoteFoodPoll,
-            onAddFoodPollOption = demoViewModel::onAddFoodPollOption,
-            onCreateFoodPollForStop = demoViewModel::onCreateFoodPollForStop,
+            onVotePoll = demoViewModel::onVotePoll,
+            onAddPollOption = demoViewModel::onAddPollOption,
+            onCreatePollForStop = demoViewModel::onCreatePollForStop,
             isGeneratingShareLink = state.isGeneratingShareLink,
             shareLinkInfo = state.shareLinkInfo,
             shareError = state.shareError,

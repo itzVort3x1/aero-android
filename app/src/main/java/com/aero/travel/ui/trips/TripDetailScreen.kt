@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.HowToVote
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -33,7 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aero.travel.domain.trips.AddStopInput
-import com.aero.travel.domain.trips.FoodPoll
+import com.aero.travel.domain.trips.GroupPoll
 import com.aero.travel.domain.trips.OnlineViewer
 import com.aero.travel.domain.trips.ShareLinkInfo
 import com.aero.travel.domain.trips.TransitStopMeta
@@ -44,8 +44,8 @@ import com.aero.travel.domain.trips.TripRole
 import com.aero.travel.domain.trips.TripStop
 import com.aero.travel.domain.trips.TripStopType
 import com.aero.travel.ui.components.AeroFeedbackBanner
-import com.aero.travel.ui.components.AeroFoodPollCard
 import com.aero.travel.ui.components.AeroGlassCard
+import com.aero.travel.ui.components.AeroGroupPollCard
 import com.aero.travel.ui.components.AeroPinnedWorkspaceShell
 import com.aero.travel.ui.components.AeroPresencePillBar
 import com.aero.travel.ui.components.AeroSecondaryButton
@@ -55,6 +55,8 @@ import com.aero.travel.ui.components.AeroTimelineRailCard
 import com.aero.travel.ui.components.AeroTimelineSpineItem
 import com.aero.travel.ui.components.AeroTimelineStopCard
 import com.aero.travel.ui.components.AeroWorkspaceBottomBar
+import com.aero.travel.ui.components.accentColor
+import com.aero.travel.ui.components.visualSpec
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
@@ -64,6 +66,7 @@ import java.util.Locale
 
 /**
  * 2. Plan Spatial Timeline (and workspace router for Map / Live / Vault) matching ui_2_spatial_timeline.
+ * All categories (Activity, Food, Hotel, Transit) adapt smoothly between standard cards and Group Polls.
  */
 @Composable
 fun TripDetailScreen(
@@ -83,9 +86,9 @@ fun TripDetailScreen(
         if (tab == AeroWorkspaceTab.TRIPS) onBackToTrips()
     },
     onlineViewers: List<OnlineViewer> = emptyList(),
-    onVoteFoodPoll: (stopId: String, optionId: String) -> Unit = { _, _ -> },
-    onAddFoodPollOption: (stopId: String, optionLabel: String) -> Unit = { _, _ -> },
-    onCreateFoodPollForStop: (stopId: String, poll: FoodPoll) -> Unit = { _, _ -> },
+    onVotePoll: (stopId: String, optionId: String) -> Unit = { _, _ -> },
+    onAddPollOption: (stopId: String, optionLabel: String) -> Unit = { _, _ -> },
+    onCreatePollForStop: (stopId: String, poll: GroupPoll) -> Unit = { _, _ -> },
     isGeneratingShareLink: Boolean = false,
     shareLinkInfo: ShareLinkInfo? = null,
     shareError: String? = null,
@@ -97,7 +100,7 @@ fun TripDetailScreen(
     fallbackOnlineText: String = "Synced • Offline Ready"
 ) {
     var showAddStopSheet by remember { mutableStateOf(false) }
-    var addStopInitialFoodPoll by remember { mutableStateOf(false) }
+    var addStopInitialPollMode by remember { mutableStateOf(false) }
     var qrPreviewStop by remember { mutableStateOf<TripStop?>(null) }
     var showShareSheet by remember { mutableStateOf(false) }
     var pollTargetToConvert by remember { mutableStateOf<TripStop?>(null) }
@@ -130,11 +133,11 @@ fun TripDetailScreen(
         AeroWorkspaceTab.VAULT -> TripVaultScreen(
             trip = trip,
             isMutatingStop = isMutatingStop,
-            onVoteFoodPoll = onVoteFoodPoll,
+            onVotePoll = onVotePoll,
             onShowQrPass = { qrPreviewStop = it },
             onOpenByoAi = onOpenByoAi,
-            onOpenNewFoodPoll = {
-                addStopInitialFoodPoll = true
+            onOpenNewPoll = {
+                addStopInitialPollMode = true
                 showAddStopSheet = true
             },
             onSelectWorkspaceTab = onSelectWorkspaceTab,
@@ -157,19 +160,19 @@ fun TripDetailScreen(
             onBackToTrips = onBackToTrips,
             onSelectDay = onSelectDay,
             onDeleteStop = onDeleteStop,
-            onVoteFoodPoll = onVoteFoodPoll,
+            onVotePoll = onVotePoll,
             onSelectWorkspaceTab = onSelectWorkspaceTab,
             onOpenShareSheet = {
                 onDismissShareState()
                 showShareSheet = true
             },
-            onOpenAddStopSheet = { foodPollMode ->
-                addStopInitialFoodPoll = foodPollMode
+            onOpenAddStopSheet = { pollMode ->
+                addStopInitialPollMode = pollMode
                 showAddStopSheet = true
             },
             onShowQrPass = { qrPreviewStop = it },
             onRequestAddPollOption = { pollForAddOption = it },
-            onRequestConvertFoodPoll = { pollTargetToConvert = it },
+            onRequestConvertPoll = { pollTargetToConvert = it },
             modifier = modifier
         )
     }
@@ -178,7 +181,7 @@ fun TripDetailScreen(
         AddStopSheet(
             tripDestination = trip.destination,
             day = activeDay,
-            initialFoodPollMode = addStopInitialFoodPoll,
+            initialPollMode = addStopInitialPollMode,
             isSubmitting = isMutatingStop,
             onDismiss = { showAddStopSheet = false },
             onSubmit = { input ->
@@ -189,25 +192,26 @@ fun TripDetailScreen(
     }
 
     pollTargetToConvert?.let { targetStop ->
-        StartFoodPollSheet(
+        StartGroupPollSheet(
             stop = targetStop,
             isSubmitting = isMutatingStop,
             onDismiss = { pollTargetToConvert = null },
             onLaunchPoll = { poll ->
                 pollTargetToConvert = null
-                onCreateFoodPollForStop(targetStop.id, poll)
+                onCreatePollForStop(targetStop.id, poll)
             }
         )
     }
 
     pollForAddOption?.let { targetStop ->
-        targetStop.foodPoll?.let { poll ->
+        targetStop.groupPoll?.let { poll ->
             AddPollOptionDialog(
+                stopType = targetStop.stopType,
                 pollQuestion = poll.question,
                 onDismiss = { pollForAddOption = null },
                 onConfirm = { newOptionLabel ->
                     pollForAddOption = null
-                    onAddFoodPollOption(targetStop.id, newOptionLabel)
+                    onAddPollOption(targetStop.id, newOptionLabel)
                 }
             )
         }
@@ -246,16 +250,15 @@ private fun PlanTimelineScaffold(
     onBackToTrips: () -> Unit,
     onSelectDay: (String) -> Unit,
     onDeleteStop: (String) -> Unit,
-    onVoteFoodPoll: (String, String) -> Unit,
+    onVotePoll: (String, String) -> Unit,
     onSelectWorkspaceTab: (AeroWorkspaceTab) -> Unit,
     onOpenShareSheet: () -> Unit,
-    onOpenAddStopSheet: (foodPollMode: Boolean) -> Unit,
+    onOpenAddStopSheet: (pollMode: Boolean) -> Unit,
     onShowQrPass: (TripStop) -> Unit,
     onRequestAddPollOption: (TripStop) -> Unit,
-    onRequestConvertFoodPoll: (TripStop) -> Unit,
+    onRequestConvertPoll: (TripStop) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val palette = AeroTheme.colors
     val dayWeather = dayStops.firstNotNullOfOrNull { it.weatherLabel }
     val dayDateShort = remember(activeDay?.tripDate) {
         activeDay?.tripDate?.let { raw ->
@@ -316,7 +319,7 @@ private fun PlanTimelineScaffold(
         if (dayStops.isEmpty()) {
             EmptyDayPlanCard(
                 dayLabel = activeDay?.label ?: "this day",
-                onAddFoodPoll = { onOpenAddStopSheet(true) }
+                onAddGroupPoll = { onOpenAddStopSheet(true) }
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -326,11 +329,11 @@ private fun PlanTimelineScaffold(
                         stop = stop,
                         isLast = index == dayStops.lastIndex,
                         isMutating = isMutatingStop,
-                        nodeColor = timelineNodeColor(stop, palette.warning, palette.accent, palette.accentSecondary, palette.success),
-                        onVoteFoodPoll = onVoteFoodPoll,
+                        nodeColor = stop.stopType.accentColor(),
+                        onVotePoll = onVotePoll,
                         onShowQrPass = onShowQrPass,
                         onAddPollOption = onRequestAddPollOption,
-                        onConvertFoodPoll = onRequestConvertFoodPoll,
+                        onConvertToPoll = onRequestConvertPoll,
                         onPhotoStripClick = { onSelectWorkspaceTab(AeroWorkspaceTab.LIVE) },
                         onDeleteStop = onDeleteStop
                     )
@@ -338,19 +341,6 @@ private fun PlanTimelineScaffold(
             }
         }
     }
-}
-
-private fun timelineNodeColor(
-    stop: TripStop,
-    warningColor: Color,
-    accentColor: Color,
-    secondaryColor: Color,
-    successColor: Color
-): Color = when {
-    stop.foodPoll != null || stop.stopType == TripStopType.FOOD -> warningColor
-    stop.stopType == TripStopType.TRANSIT -> accentColor
-    stop.stopType == TripStopType.HOTEL -> secondaryColor
-    else -> successColor
 }
 
 @Composable
@@ -437,7 +427,7 @@ private fun PlanHeaderBar(
 }
 
 @Composable
-private fun EmptyDayPlanCard(dayLabel: String, onAddFoodPoll: () -> Unit) {
+private fun EmptyDayPlanCard(dayLabel: String, onAddGroupPoll: () -> Unit) {
     val palette = AeroTheme.colors
     AeroGlassCard(shape = AeroTheme.shapes.hero) {
         Column(
@@ -448,17 +438,17 @@ private fun EmptyDayPlanCard(dayLabel: String, onAddFoodPoll: () -> Unit) {
         ) {
             Text("No stops planned on $dayLabel yet", style = MaterialTheme.typography.titleMedium, color = palette.primaryText)
             Text(
-                text = "Add a boarding pass, sight, hotel, or launch a Group Food Poll for your travel crew.",
+                text = "Add a stop for any category, or flip on Group Poll to vote with your travel crew.",
                 style = MaterialTheme.typography.bodySmall,
                 color = palette.mutedText
             )
             AeroSecondaryButton(
-                onClick = onAddFoodPoll,
-                modifier = Modifier.testTag("empty_day_food_poll_button")
+                onClick = onAddGroupPoll,
+                modifier = Modifier.testTag("empty_day_poll_button")
             ) {
-                Icon(Icons.Rounded.Restaurant, contentDescription = null, tint = palette.warning, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.HowToVote, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("+ Add Food Poll", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
+                Text("+ Add Group Poll", style = MaterialTheme.typography.labelLarge, color = palette.primaryText)
             }
         }
     }
@@ -471,27 +461,37 @@ private fun TimelineStopRow(
     isLast: Boolean,
     isMutating: Boolean,
     nodeColor: Color,
-    onVoteFoodPoll: (String, String) -> Unit,
+    onVotePoll: (String, String) -> Unit,
     onShowQrPass: (TripStop) -> Unit,
     onAddPollOption: (TripStop) -> Unit,
-    onConvertFoodPoll: (TripStop) -> Unit,
+    onConvertToPoll: (TripStop) -> Unit,
     onPhotoStripClick: () -> Unit,
     onDeleteStop: (String) -> Unit
 ) {
     val timePart = stop.startTimeIso?.substringAfter('T')?.take(5) ?: "09:00"
+    val spec = stop.stopType.visualSpec()
+
     AeroTimelineSpineItem(nodeColor = nodeColor, isLastItem = isLast) {
         when {
-            stop.foodPoll != null -> AeroFoodPollCard(
-                eyebrow = "$timePart • GROUP POLL",
-                poll = stop.foodPoll,
-                isMutating = isMutating,
-                onVoteOption = { optionId -> onVoteFoodPoll(stop.id, optionId) },
-                onAddOptionClick = { onAddPollOption(stop) },
-                onDeleteClick = { onDeleteStop(stop.id) },
-                stopIdTagPrefix = "food_poll_${stop.id}",
-                deleteTestTag = "delete_stop_${stop.id}",
-                modifier = Modifier.testTag("trip_stop_card_${stop.id}")
-            )
+            stop.groupPoll != null -> {
+                val badge = stop.transitMeta?.let { "${it.originCode} → ${it.destinationCode}" }
+                    ?: stop.confirmationCode?.let { "#$it" }
+                AeroGroupPollCard(
+                    eyebrow = "$timePart • ${spec.pollEyebrowTag}",
+                    accentColor = nodeColor,
+                    categoryIcon = spec.icon,
+                    poll = stop.groupPoll,
+                    notes = stop.notes,
+                    metadataTag = badge,
+                    isMutating = isMutating,
+                    onVoteOption = { optionId -> onVotePoll(stop.id, optionId) },
+                    onAddOptionClick = { onAddPollOption(stop) },
+                    onDeleteClick = { onDeleteStop(stop.id) },
+                    stopIdTagPrefix = "poll_${stop.id}",
+                    deleteTestTag = "delete_stop_${stop.id}",
+                    modifier = Modifier.testTag("trip_stop_card_${stop.id}")
+                )
+            }
 
             stop.stopType == TripStopType.TRANSIT -> {
                 val transit = stop.transitMeta ?: TransitStopMeta(
@@ -510,7 +510,9 @@ private fun TimelineStopRow(
                     isMutating = isMutating,
                     onShowQrClick = { onShowQrPass(stop) },
                     onDeleteClick = { onDeleteStop(stop.id) },
+                    onStartPoll = { onConvertToPoll(stop) },
                     showQrTestTag = "show_qr_${stop.id}",
+                    startPollTestTag = "start_poll_${stop.id}",
                     deleteTestTag = "delete_stop_${stop.id}",
                     modifier = Modifier.testTag("trip_stop_card_${stop.id}")
                 )
@@ -528,13 +530,12 @@ private fun TimelineStopRow(
                     confirmationCode = stop.confirmationCode,
                     photoTimestamps = stop.photoTimestamps,
                     exifExtraCount = stop.exifExtraCount,
-                    canStartFoodPoll = stop.stopType == TripStopType.FOOD,
                     isMutating = isMutating,
-                    onStartFoodPoll = { onConvertFoodPoll(stop) },
+                    onStartPoll = { onConvertToPoll(stop) },
                     onPhotoStripClick = onPhotoStripClick,
                     onDeleteClick = { onDeleteStop(stop.id) },
                     deleteTestTag = "delete_stop_${stop.id}",
-                    startPollTestTag = "start_food_poll_${stop.id}",
+                    startPollTestTag = "start_poll_${stop.id}",
                     modifier = Modifier.testTag("trip_stop_card_${stop.id}")
                 )
             }

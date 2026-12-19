@@ -8,7 +8,7 @@ import com.aero.travel.data.trips.DraftParseResult
 import com.aero.travel.data.trips.SampleRouteCatalog
 import com.aero.travel.domain.trips.AddStopInput
 import com.aero.travel.domain.trips.BudgetTier
-import com.aero.travel.domain.trips.FoodPoll
+import com.aero.travel.domain.trips.GroupPoll
 import com.aero.travel.domain.trips.SampleRouteTemplate
 import com.aero.travel.domain.trips.TripDetail
 import com.aero.travel.domain.trips.TripRepository
@@ -456,11 +456,11 @@ class TripsViewModel(
         }
     }
 
-    fun onVoteFoodPoll(stopId: String, optionId: String) {
+    fun onVotePoll(stopId: String, optionId: String) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
         val optimisticStops = currentTrip.stops.map { stop ->
-            if (stop.id == stopId && stop.foodPoll != null) {
-                stop.copy(foodPoll = stop.foodPoll.withVote(optionId))
+            if (stop.id == stopId && stop.groupPoll != null) {
+                stop.copy(groupPoll = stop.groupPoll.withVote(optionId))
             } else {
                 stop
             }
@@ -468,7 +468,7 @@ class TripsViewModel(
         _uiState.update { it.copy(activeTripDetail = currentTrip.copy(stops = optimisticStops)) }
 
         viewModelScope.launch {
-            tripRepository.voteFoodPoll(currentTrip.id, stopId, optionId).fold(
+            tripRepository.voteGroupPoll(currentTrip.id, stopId, optionId).fold(
                 onSuccess = { updated ->
                     _uiState.update { it.copy(activeTripDetail = updated) }
                 },
@@ -484,17 +484,17 @@ class TripsViewModel(
         }
     }
 
-    fun onAddFoodPollOption(stopId: String, optionLabel: String) {
+    fun onAddPollOption(stopId: String, optionLabel: String) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
         val stop = currentTrip.stops.firstOrNull { it.id == stopId } ?: return
-        val updatedPoll = stop.foodPoll?.withAddedOption(optionLabel) ?: return
-        if (updatedPoll == stop.foodPoll) return
+        val updatedPoll = stop.groupPoll?.withAddedOption(optionLabel) ?: return
+        if (updatedPoll == stop.groupPoll) return
         val day = currentTrip.days.firstOrNull { it.id == stop.dayId } ?: return
 
         executeStopMutation(
             trip = currentTrip,
             selectedDayId = null,
-            successMessage = "Added option \"$optionLabel\" to food poll",
+            successMessage = "Added option \"$optionLabel\" to poll",
             failureFallback = "Could not add poll option."
         ) {
             tripRepository.upsertStop(
@@ -508,7 +508,7 @@ class TripsViewModel(
                     notes = stop.notes,
                     timeHhMm = stop.startTimeIso?.substringAfter('T')?.take(5),
                     confirmationCode = stop.confirmationCode,
-                    foodPoll = updatedPoll,
+                    groupPoll = updatedPoll,
                     transitMeta = stop.transitMeta,
                     districtLabel = stop.districtLabel,
                     weatherLabel = stop.weatherLabel
@@ -518,7 +518,7 @@ class TripsViewModel(
         }
     }
 
-    fun onCreateFoodPollForStop(stopId: String, poll: FoodPoll) {
+    fun onCreatePollForStop(stopId: String, poll: GroupPoll) {
         val currentTrip = _uiState.value.activeTripDetail ?: return
         val stop = currentTrip.stops.firstOrNull { it.id == stopId } ?: return
         val day = currentTrip.days.firstOrNull { it.id == stop.dayId } ?: return
@@ -526,8 +526,8 @@ class TripsViewModel(
         executeStopMutation(
             trip = currentTrip,
             selectedDayId = null,
-            successMessage = "Food poll is live for voting",
-            failureFallback = "Could not start food poll."
+            successMessage = "Group poll is live for voting",
+            failureFallback = "Could not start group poll."
         ) {
             tripRepository.upsertStop(
                 tripId = currentTrip.id,
@@ -540,8 +540,9 @@ class TripsViewModel(
                     notes = stop.notes,
                     timeHhMm = stop.startTimeIso?.substringAfter('T')?.take(5),
                     confirmationCode = stop.confirmationCode,
-                    foodPoll = poll,
-                    districtLabel = "GROUP POLL",
+                    groupPoll = poll,
+                    transitMeta = stop.transitMeta,
+                    districtLabel = day.label.uppercase(),
                     weatherLabel = stop.weatherLabel
                 ),
                 sortOrder = stop.sortOrder

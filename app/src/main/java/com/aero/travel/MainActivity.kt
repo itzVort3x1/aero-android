@@ -307,9 +307,9 @@ fun AeroAppRoot(
                             authViewModel.switchTripWorkspaceTab(tab, route.tripId)
                         },
                         onlineViewers = tripsState.onlineViewers,
-                        onVoteFoodPoll = tripsViewModel::onVoteFoodPoll,
-                        onAddFoodPollOption = tripsViewModel::onAddFoodPollOption,
-                        onCreateFoodPollForStop = tripsViewModel::onCreateFoodPollForStop,
+                        onVotePoll = tripsViewModel::onVotePoll,
+                        onAddPollOption = tripsViewModel::onAddPollOption,
+                        onCreatePollForStop = tripsViewModel::onCreatePollForStop,
                         isGeneratingShareLink = tripsState.isGeneratingShareLink,
                         shareLinkInfo = tripsState.shareLinkInfo,
                         shareError = tripsState.shareError,
