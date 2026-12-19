@@ -1,0 +1,268 @@
+package com.aero.travel.data.trips
+
+import com.aero.travel.domain.trips.AiDraftDay
+import com.aero.travel.domain.trips.AiDraftStop
+import com.aero.travel.domain.trips.AiDraftTrip
+import com.aero.travel.domain.trips.TripDay
+import com.aero.travel.domain.trips.TripDetail
+import com.aero.travel.domain.trips.TripRole
+import com.aero.travel.domain.trips.TripStop
+import com.aero.travel.domain.trips.TripStopType
+import com.aero.travel.domain.trips.TripSummary
+import kotlinx.serialization.Serializable
+import retrofit2.http.Body
+import retrofit2.http.GET
+import retrofit2.http.POST
+import retrofit2.http.Path
+
+@Serializable
+data class CreateTripRequestDto(
+    val title: String,
+    val destination: String,
+    val startDate: String,
+    val endDate: String
+)
+
+@Serializable
+data class TripEntityDto(
+    val id: String,
+    val ownerId: String = "",
+    val title: String = "",
+    val destination: String = "",
+    val startDate: String = "",
+    val endDate: String = "",
+    val template: Boolean = false
+)
+
+@Serializable
+data class TripDayDto(
+    val id: String,
+    val tripId: String = "",
+    val dayNumber: Int = 1,
+    val tripDate: String = "",
+    val label: String? = null
+)
+
+@Serializable
+data class TripStopDto(
+    val id: String,
+    val dayId: String,
+    val stopType: String = "ACTIVITY",
+    val title: String = "",
+    val notes: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val confirmationCode: String? = null,
+    val sortOrder: Int = 0
+)
+
+@Serializable
+data class TripDetailResponseDto(
+    val id: String,
+    val title: String,
+    val destination: String,
+    val startDate: String,
+    val endDate: String,
+    val viewerRole: String = "OWNER",
+    val days: List<TripDayDto> = emptyList(),
+    val stops: List<TripStopDto> = emptyList()
+)
+
+@Serializable
+data class PromptBuilderRequestDto(
+    val destination: String,
+    val startDate: String,
+    val endDate: String,
+    val interests: String? = null,
+    val budget: String? = null
+)
+
+@Serializable
+data class PromptBuilderResponseDto(
+    val promptText: String,
+    val claudePrefillUrl: String,
+    val chatgptPrefillUrl: String
+)
+
+@Serializable
+data class ImportRawTextRequestDto(
+    val rawText: String
+)
+
+@Serializable
+data class DraftStopPayloadDto(
+    val stopType: String = "ACTIVITY",
+    val title: String,
+    val notes: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null
+)
+
+@Serializable
+data class DraftDayPayloadDto(
+    val dayNumber: Int,
+    val label: String? = null,
+    val stops: List<DraftStopPayloadDto> = emptyList()
+)
+
+@Serializable
+data class DraftTripPayloadDto(
+    val title: String,
+    val destination: String? = null,
+    val startDate: String,
+    val endDate: String,
+    val days: List<DraftDayPayloadDto> = emptyList()
+)
+
+@Serializable
+data class OutboxMutationDto(
+    val clientMutationId: String,
+    val op: String,
+    val stopId: String,
+    val dayId: String? = null,
+    val stopType: String? = null,
+    val title: String? = null,
+    val notes: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val confirmationCode: String? = null,
+    val sortOrder: Int? = null
+)
+
+@Serializable
+data class SyncBatchRequestDto(
+    val lastSyncedAt: String? = null,
+    val mutations: List<OutboxMutationDto>
+)
+
+@Serializable
+data class SyncBatchResponseDto(
+    val serverTime: String = "",
+    val appliedCount: Int = 0
+)
+
+/**
+ * Retrofit contract matching aero-backend TripController & AiDraftImportController.
+ */
+interface AeroTripsApi {
+    @GET("api/trips")
+    suspend fun listMyTrips(): List<TripEntityDto>
+
+    @POST("api/trips")
+    suspend fun createTrip(@Body request: CreateTripRequestDto): TripDetailResponseDto
+
+    @GET("api/trips/{tripId}")
+    suspend fun getTripDetail(@Path("tripId") tripId: String): TripDetailResponseDto
+
+    @POST("api/trips/{tripId}/sync")
+    suspend fun syncOutbox(
+        @Path("tripId") tripId: String,
+        @Body request: SyncBatchRequestDto
+    ): SyncBatchResponseDto
+
+    @POST("api/trips/import/prompt")
+    suspend fun buildAiPrompt(@Body request: PromptBuilderRequestDto): PromptBuilderResponseDto
+
+    @POST("api/trips/import/ai-text")
+    suspend fun importFromAiText(@Body request: ImportRawTextRequestDto): TripDetailResponseDto
+
+    @POST("api/trips/import/ai-json")
+    suspend fun importFromStructuredJson(@Body request: DraftTripPayloadDto): TripDetailResponseDto
+}
+
+fun TripEntityDto.toDomain(): TripSummary = TripSummary(
+    id = id,
+    ownerId = ownerId,
+    title = title,
+    destination = destination,
+    startDate = startDate,
+    endDate = endDate,
+    isTemplate = template
+)
+
+fun TripDetailResponseDto.toDomain(): TripDetail = TripDetail(
+    id = id,
+    title = title,
+    destination = destination,
+    startDate = startDate,
+    endDate = endDate,
+    viewerRole = runCatching { TripRole.valueOf(viewerRole.uppercase()) }.getOrDefault(TripRole.OWNER),
+    days = days.map { d ->
+        TripDay(
+            id = d.id,
+            tripId = d.tripId,
+            dayNumber = d.dayNumber,
+            tripDate = d.tripDate,
+            label = d.label?.ifBlank { null } ?: "Day ${d.dayNumber}"
+        )
+    },
+    stops = stops.map { s ->
+        TripStop(
+            id = s.id,
+            dayId = s.dayId,
+            stopType = TripStopType.fromWire(s.stopType),
+            title = s.title,
+            notes = s.notes,
+            startTimeIso = s.startTime,
+            endTimeIso = s.endTime,
+            latitude = s.latitude,
+            longitude = s.longitude,
+            confirmationCode = s.confirmationCode,
+            sortOrder = s.sortOrder
+        )
+    }
+)
+
+fun AiDraftTrip.toDto(): DraftTripPayloadDto = DraftTripPayloadDto(
+    title = title,
+    destination = destination,
+    startDate = startDate,
+    endDate = endDate,
+    days = days.map { day ->
+        DraftDayPayloadDto(
+            dayNumber = day.dayNumber,
+            label = day.label,
+            stops = day.stops.map { stop ->
+                DraftStopPayloadDto(
+                    stopType = stop.stopType.code,
+                    title = stop.title,
+                    notes = stop.notes,
+                    startTime = stop.startTime,
+                    endTime = stop.endTime,
+                    latitude = stop.latitude,
+                    longitude = stop.longitude
+                )
+            }
+        )
+    }
+)
+
+fun DraftTripPayloadDto.toDomain(): AiDraftTrip = AiDraftTrip(
+    title = title,
+    destination = destination?.ifBlank { null } ?: title,
+    startDate = startDate,
+    endDate = endDate,
+    days = days.map { day ->
+        AiDraftDay(
+            dayNumber = day.dayNumber,
+            label = day.label?.ifBlank { null } ?: "Day ${day.dayNumber}",
+            stops = day.stops.map { stop ->
+                AiDraftStop(
+                    stopType = TripStopType.fromWire(stop.stopType),
+                    title = stop.title,
+                    notes = stop.notes,
+                    startTime = stop.startTime,
+                    endTime = stop.endTime,
+                    latitude = stop.latitude,
+                    longitude = stop.longitude
+                )
+            }
+        )
+    }
+)

@@ -15,11 +15,15 @@ import com.aero.travel.data.network.AeroNetworkFactory
 import com.aero.travel.data.network.ApiErrorParser
 import com.aero.travel.data.preferences.AndroidOfflineCacheStatsProvider
 import com.aero.travel.data.preferences.SharedPreferencesUserPreferencesRepository
+import com.aero.travel.data.trips.AeroTripsApi
+import com.aero.travel.data.trips.FileTripCacheStore
+import com.aero.travel.data.trips.RemoteTripRepository
 import com.aero.travel.domain.auth.AuthRepository
 import com.aero.travel.domain.auth.SessionStore
 import com.aero.travel.domain.media.AvatarImageLoader
 import com.aero.travel.domain.preferences.OfflineCacheStatsProvider
 import com.aero.travel.domain.preferences.UserPreferencesRepository
+import com.aero.travel.domain.trips.TripRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +34,7 @@ import kotlinx.coroutines.launch
  */
 interface AeroAppContainer {
     val authRepository: AuthRepository
+    val tripRepository: TripRepository
     val googleIdTokenClient: GoogleIdTokenClient
     val avatarImageLoader: AvatarImageLoader
     val userPreferencesRepository: UserPreferencesRepository
@@ -77,6 +82,19 @@ class DefaultAeroAppContainer(
 
     private val authApi: AeroAuthApi by lazy {
         retrofit.create(AeroAuthApi::class.java)
+    }
+
+    private val tripsApi: AeroTripsApi by lazy {
+        retrofit.create(AeroTripsApi::class.java)
+    }
+
+    override val tripRepository: TripRepository by lazy {
+        RemoteTripRepository(
+            tripsApi = tripsApi,
+            cacheStore = FileTripCacheStore(context = applicationContext, json = json),
+            authRepository = authRepository,
+            errorParser = errorParser
+        )
     }
 
     override val googleIdTokenClient: GoogleIdTokenClient by lazy {

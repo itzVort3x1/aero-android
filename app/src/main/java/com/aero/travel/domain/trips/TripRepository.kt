@@ -1,0 +1,45 @@
+package com.aero.travel.domain.trips
+
+import kotlinx.coroutines.flow.StateFlow
+
+/**
+ * Port managing traveler trips, blank creation, BYO-AI prompt generation & JSON import,
+ * sample route cloning, and offline-cached itinerary state.
+ */
+interface TripRepository {
+    val trips: StateFlow<List<TripSummary>>
+
+    suspend fun loadCachedTrips(): List<TripSummary>
+    suspend fun refreshTrips(): Result<List<TripSummary>>
+    suspend fun getTripDetail(tripId: String): Result<TripDetail>
+    suspend fun createBlankTrip(
+        title: String,
+        destination: String,
+        startDate: String,
+        endDate: String
+    ): Result<TripDetail>
+
+    suspend fun buildAiPrompt(
+        destination: String,
+        startDate: String,
+        endDate: String,
+        interests: List<String>,
+        budget: BudgetTier
+    ): AiPromptBundle
+
+    suspend fun importDraft(draft: AiDraftTrip): Result<TripDetail>
+    suspend fun importRawText(rawText: String): Result<TripDetail>
+
+    suspend fun upsertStop(
+        tripId: String,
+        dayId: String,
+        dayDateIso: String,
+        stopId: String?,
+        input: AddStopInput,
+        sortOrder: Int
+    ): Result<TripDetail>
+
+    suspend fun deleteStop(tripId: String, stopId: String): Result<TripDetail>
+
+    suspend fun clearLocalCache()
+}

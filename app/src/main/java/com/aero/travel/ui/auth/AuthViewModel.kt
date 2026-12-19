@@ -8,6 +8,7 @@ import com.aero.travel.data.auth.GoogleCredentialResult
 import com.aero.travel.data.auth.GoogleIdTokenClient
 import com.aero.travel.domain.auth.AuthRepository
 import com.aero.travel.domain.auth.AuthResult
+import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.AuthSignInRequest
 import com.aero.travel.domain.media.AvatarImageLoader
 import com.aero.travel.domain.preferences.AeroToggleKey
@@ -17,6 +18,8 @@ import com.aero.travel.domain.preferences.OfflineCacheStatsProvider
 import com.aero.travel.domain.preferences.PassportStats
 import com.aero.travel.domain.preferences.TravelPreferences
 import com.aero.travel.domain.preferences.UserPreferencesRepository
+import com.aero.travel.domain.trips.TripRepository
+import com.aero.travel.domain.trips.TripSummary
 import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.theme.AeroThemeMode
 import kotlinx.coroutines.Job
@@ -25,17 +28,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * Coordinates Google Credential Manager sign-in, encrypted session restoration,
- * user privacy/offline preferences, and AERO backend API verification.
+ * user privacy/offline preferences, route state, and AERO backend calls.
  */
 class AuthViewModel(
     private val authRepository: AuthRepository,
     private val googleIdTokenClient: GoogleIdTokenClient,
     private val userPreferencesRepository: UserPreferencesRepository = InMemoryUserPreferencesRepository(),
     private val offlineCacheStatsProvider: OfflineCacheStatsProvider = FixedOfflineCacheStatsProvider(),
-    private val avatarImageLoader: AvatarImageLoader? = null
+    private val avatarImageLoader: AvatarImageLoader? = null,
+    private val tripRepository: TripRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -63,14 +68,58 @@ class AuthViewModel(
             }
         }
 
+        if (tripRepository != null) {
+            viewModelScope.launch {
+                tripRepository.trips.collect { tripList ->
+                    val stats = statsFromTrips(tripList)
+                    _uiState.update { state ->
+                        val updatedRoute = when (val route = state.route) {
+                            is AeroRoute.EmptyTrips ->
+                                if (tripList.isNotEmpty()) AeroRoute.TripsDeck(route.session) else route
+                            is AeroRoute.TripsDeck ->
+                                if (tripList.isEmpty()) AeroRoute.EmptyTrips(route.session) else route
+                            else -> route
+                        }
+                        state.copy(passportStats = stats, route = updatedRoute)
+                    }
+                }
+            }
+        }
+
         viewModelScope.launch {
             val restored = authRepository.restoreSession()
             if (restored != null && !restored.isGuestDemo) {
+                val cachedTrips = tripRepository?.loadCachedTrips().orEmpty()
+                val targetRoute = resolveInitialAuthenticatedRoute(restored, cachedTrips)
                 _uiState.update { state ->
                     if (state.route is AeroRoute.Login && !state.isSubmittingGoogle) {
-                        state.copy(route = AeroRoute.Profile(restored))
+                        state.copy(
+                            route = targetRoute,
+                            passportStats = if (tripRepository != null) {
+                                statsFromTrips(cachedTrips)
+                            } else {
+                                state.passportStats
+                            }
+                        )
                     } else {
                         state
+                    }
+                }
+                if (tripRepository != null) {
+                    val refreshed = tripRepository.refreshTrips().getOrNull()
+                    if (refreshed != null) {
+                        _uiState.update { state ->
+                            val currentSession = activeSessionFrom(state.route) ?: return@update state
+                            val syncedRoute = when (state.route) {
+                                is AeroRoute.EmptyTrips, is AeroRoute.TripsDeck ->
+                                    if (refreshed.isEmpty()) AeroRoute.EmptyTrips(currentSession) else AeroRoute.TripsDeck(currentSession)
+                                else -> state.route
+                            }
+                            state.copy(
+                                route = syncedRoute,
+                                passportStats = statsFromTrips(refreshed)
+                            )
+                        }
                     }
                 }
             }
@@ -80,6 +129,7 @@ class AuthViewModel(
             authRepository.sessionExpiredEvents.collect { reason ->
                 authJob?.cancel()
                 avatarImageLoader?.clearCache()
+                tripRepository?.clearLocalCache()
                 _uiState.update {
                     it.copy(
                         isSubmittingGoogle = false,
@@ -153,17 +203,28 @@ class AuthViewModel(
                 )
             )
         ) {
-            is AuthResult.Success -> _uiState.update {
-                it.copy(
-                    isSubmittingGoogle = false,
-                    errorMessage = null,
-                    apiVerificationStatus = null,
-                    apiVerificationSucceeded = null,
-                    passportStats = PassportStats(
-                        cachedMbLabel = offlineCacheStatsProvider.currentCachedMbLabel()
-                    ),
-                    route = AeroRoute.Profile(result.session)
-                )
+            is AuthResult.Success -> {
+                val repo = tripRepository
+                val initialTrips = if (repo != null) {
+                    repo.refreshTrips().getOrElse { repo.loadCachedTrips() }
+                } else {
+                    emptyList()
+                }
+                val destination = resolveInitialAuthenticatedRoute(result.session, initialTrips)
+                _uiState.update {
+                    it.copy(
+                        isSubmittingGoogle = false,
+                        errorMessage = null,
+                        apiVerificationStatus = null,
+                        apiVerificationSucceeded = null,
+                        passportStats = if (repo != null) {
+                            statsFromTrips(initialTrips)
+                        } else {
+                            PassportStats(cachedMbLabel = offlineCacheStatsProvider.currentCachedMbLabel())
+                        },
+                        route = destination
+                    )
+                }
             }
 
             AuthResult.Cancelled -> _uiState.update {
@@ -235,12 +296,36 @@ class AuthViewModel(
         }
     }
 
+    fun openProfile() {
+        val session = activeSessionFrom(_uiState.value.route) ?: return
+        _uiState.update { it.copy(route = AeroRoute.Profile(session)) }
+    }
+
+    fun openAddTripByoAi() {
+        val session = activeSessionFrom(_uiState.value.route) ?: return
+        _uiState.update { it.copy(route = AeroRoute.AddTripByoAi(session)) }
+    }
+
+    fun openTripDetail(tripId: String) {
+        val session = activeSessionFrom(_uiState.value.route) ?: return
+        _uiState.update { it.copy(route = AeroRoute.TripDetail(session, tripId)) }
+    }
+
+    fun navigateToTripsHome() {
+        val session = activeSessionFrom(_uiState.value.route) ?: return
+        val hasTrips = tripRepository?.trips?.value?.isNotEmpty() == true
+        val target = if (hasTrips) AeroRoute.TripsDeck(session) else AeroRoute.EmptyTrips(session)
+        _uiState.update { it.copy(route = target) }
+    }
+
     fun onNavigateBackToTrips() {
-        val currentRoute = _uiState.value.route as? AeroRoute.Profile ?: return
-        _uiState.update {
-            it.copy(
-                route = AeroRoute.KyotoDemoPreview(returnToProfileSession = currentRoute.session)
-            )
+        val session = (uiState.value.route as? AeroRoute.Profile)?.session ?: return
+        if (tripRepository != null) {
+            navigateToTripsHome()
+        } else {
+            _uiState.update {
+                it.copy(route = AeroRoute.KyotoDemoPreview(returnToProfileSession = session))
+            }
         }
     }
 
@@ -287,6 +372,7 @@ class AuthViewModel(
             authRepository.signOut()
             googleIdTokenClient.clearCredentialState()
             avatarImageLoader?.clearCache()
+            tripRepository?.clearLocalCache()
         }
         _uiState.update {
             it.copy(
@@ -339,13 +425,45 @@ class AuthViewModel(
         }
     }
 
+    private fun resolveInitialAuthenticatedRoute(
+        session: AuthSession,
+        trips: List<TripSummary>
+    ): AeroRoute {
+        if (tripRepository == null) return AeroRoute.Profile(session)
+        return if (trips.isNotEmpty()) AeroRoute.TripsDeck(session) else AeroRoute.EmptyTrips(session)
+    }
+
+    private fun activeSessionFrom(route: AeroRoute): AuthSession? = when (route) {
+        is AeroRoute.EmptyTrips -> route.session
+        is AeroRoute.TripsDeck -> route.session
+        is AeroRoute.AddTripByoAi -> route.session
+        is AeroRoute.TripDetail -> route.session
+        is AeroRoute.Profile -> route.session
+        is AeroRoute.KyotoDemoPreview -> route.returnToProfileSession
+        AeroRoute.Login, AeroRoute.AuthHandoff -> authRepository.session.value
+    }
+
+    private fun statsFromTrips(trips: List<TripSummary>): PassportStats {
+        val distinctCities = trips
+            .map { it.destination.trim().lowercase(Locale.US) }
+            .filter { it.isNotBlank() }
+            .distinct()
+            .count()
+        return PassportStats(
+            tripCount = trips.size,
+            cityCount = distinctCities,
+            cachedMbLabel = offlineCacheStatsProvider.currentCachedMbLabel()
+        )
+    }
+
     companion object {
         fun provideFactory(
             authRepository: AuthRepository,
             googleIdTokenClient: GoogleIdTokenClient,
             userPreferencesRepository: UserPreferencesRepository = InMemoryUserPreferencesRepository(),
             offlineCacheStatsProvider: OfflineCacheStatsProvider = FixedOfflineCacheStatsProvider(),
-            avatarImageLoader: AvatarImageLoader? = null
+            avatarImageLoader: AvatarImageLoader? = null,
+            tripRepository: TripRepository? = null
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -355,7 +473,8 @@ class AuthViewModel(
                         googleIdTokenClient = googleIdTokenClient,
                         userPreferencesRepository = userPreferencesRepository,
                         offlineCacheStatsProvider = offlineCacheStatsProvider,
-                        avatarImageLoader = avatarImageLoader
+                        avatarImageLoader = avatarImageLoader,
+                        tripRepository = tripRepository
                     ) as T
                 }
                 throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

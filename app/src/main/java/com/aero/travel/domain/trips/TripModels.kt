@@ -1,0 +1,235 @@
+package com.aero.travel.domain.trips
+
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
+import java.util.Locale
+import java.util.UUID
+
+enum class TripRole {
+    OWNER,
+    EDITOR,
+    COMMENTER,
+    VIEWER
+}
+
+enum class TripStopType(val code: String, val displayLabel: String) {
+    ACTIVITY("ACTIVITY", "ACTIVITY"),
+    FOOD("FOOD", "FOOD"),
+    HOTEL("HOTEL", "HOTEL"),
+    TRANSIT("TRANSIT", "TRANSIT");
+
+    companion object {
+        fun fromWire(raw: String?): TripStopType =
+            entries.firstOrNull { it.code.equals(raw?.trim(), ignoreCase = true) } ?: ACTIVITY
+    }
+}
+
+enum class BudgetTier(val chipLabel: String, val promptValue: String) {
+    BUDGET("Budget $", "budget-friendly"),
+    MODERATE("Moderate $$", "moderate"),
+    LUXURY("Luxury $$$", "luxury")
+}
+
+data class TripSummary(
+    val id: String,
+    val ownerId: String = "",
+    val title: String,
+    val destination: String,
+    val startDate: String,
+    val endDate: String,
+    val isTemplate: Boolean = false,
+    val cachedMbLabel: String = "Offline Ready"
+) {
+    val destinationCode: String
+        get() = TripAirportLookup.codeFor(destination)
+
+    val dayCount: Int
+        get() {
+            val start = runCatching { LocalDate.parse(startDate) }.getOrNull() ?: return 1
+            val end = runCatching { LocalDate.parse(endDate) }.getOrNull() ?: return 1
+            return (ChronoUnit.DAYS.between(start, end) + 1L).coerceAtLeast(1L).toInt()
+        }
+
+    val dateRangeLabel: String
+        get() {
+            val start = runCatching { LocalDate.parse(startDate) }.getOrNull() ?: return "$startDate – $endDate"
+            val end = runCatching { LocalDate.parse(endDate) }.getOrNull() ?: return startDate
+            val monthDay = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+            return if (start.month == end.month && start.year == end.year) {
+                "${start.format(monthDay).uppercase(Locale.US)}–${end.dayOfMonth}"
+            } else {
+                "${start.format(monthDay).uppercase(Locale.US)}–${end.format(monthDay).uppercase(Locale.US)}"
+            }
+        }
+}
+
+data class TripDay(
+    val id: String,
+    val tripId: String,
+    val dayNumber: Int,
+    val tripDate: String,
+    val label: String
+)
+
+data class TripStop(
+    val id: String,
+    val dayId: String,
+    val stopType: TripStopType,
+    val title: String,
+    val notes: String? = null,
+    val startTimeIso: String? = null,
+    val endTimeIso: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val confirmationCode: String? = null,
+    val sortOrder: Int = 0
+)
+
+data class TripDetail(
+    val id: String,
+    val title: String,
+    val destination: String,
+    val startDate: String,
+    val endDate: String,
+    val viewerRole: TripRole = TripRole.OWNER,
+    val days: List<TripDay> = emptyList(),
+    val stops: List<TripStop> = emptyList()
+) {
+    fun toSummary(): TripSummary = TripSummary(
+        id = id,
+        title = title,
+        destination = destination,
+        startDate = startDate,
+        endDate = endDate
+    )
+}
+
+data class AiDraftStop(
+    val localId: String = UUID.randomUUID().toString(),
+    val stopType: TripStopType = TripStopType.ACTIVITY,
+    val title: String,
+    val notes: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null
+)
+
+data class AiDraftDay(
+    val dayNumber: Int,
+    val label: String,
+    val stops: List<AiDraftStop>
+)
+
+data class AiDraftTrip(
+    val title: String,
+    val destination: String,
+    val startDate: String,
+    val endDate: String,
+    val days: List<AiDraftDay>
+) {
+    val totalStopsCount: Int
+        get() = days.sumOf { it.stops.size }
+
+    fun withDayStopMoved(dayNumber: Int, stopIndex: Int, delta: Int): AiDraftTrip {
+        val updatedDays = days.map { day ->
+            if (day.dayNumber != dayNumber) return@map day
+            val targetIndex = stopIndex + delta
+            if (stopIndex !in day.stops.indices || targetIndex !in day.stops.indices) return@map day
+            val mutable = day.stops.toMutableList()
+            val item = mutable.removeAt(stopIndex)
+            mutable.add(targetIndex, item)
+            day.copy(stops = mutable)
+        }
+        return copy(days = updatedDays)
+    }
+
+    fun withDayStopRemoved(dayNumber: Int, localId: String): AiDraftTrip {
+        val updatedDays = days.map { day ->
+            if (day.dayNumber == dayNumber) {
+                day.copy(stops = day.stops.filterNot { it.localId == localId })
+            } else {
+                day
+            }
+        }
+        return copy(days = updatedDays)
+    }
+
+    fun withDayStopUpdated(dayNumber: Int, localId: String, title: String, notes: String?): AiDraftTrip {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) return this
+        val updatedDays = days.map { day ->
+            if (day.dayNumber == dayNumber) {
+                day.copy(
+                    stops = day.stops.map { stop ->
+                        if (stop.localId == localId) stop.copy(title = cleanTitle, notes = notes?.trim()?.ifBlank { null }) else stop
+                    }
+                )
+            } else {
+                day
+            }
+        }
+        return copy(days = updatedDays)
+    }
+}
+
+data class AiPromptBundle(
+    val promptText: String,
+    val claudeUrl: String,
+    val chatgptUrl: String
+)
+
+data class AddStopInput(
+    val stopType: TripStopType,
+    val title: String,
+    val notes: String? = null,
+    val timeHhMm: String? = null,
+    val confirmationCode: String? = null
+)
+
+data class SampleRouteTemplate(
+    val id: String,
+    val airportCode: String,
+    val usesWarmGradient: Boolean,
+    val title: String,
+    val subtitle: String,
+    val draftTrip: AiDraftTrip
+)
+
+/**
+ * Resolves compact 3-letter airport/city codes for itinerary badges and boarding passes.
+ */
+object TripAirportLookup {
+    private val knownCodes = listOf(
+        "kyoto" to "KIX",
+        "osaka" to "KIX",
+        "tokyo" to "HND",
+        "lisbon" to "LIS",
+        "sintra" to "LIS",
+        "iceland" to "KEF",
+        "reykjavik" to "KEF",
+        "paris" to "CDG",
+        "london" to "LHR",
+        "rome" to "FCO",
+        "new york" to "JFK",
+        "san francisco" to "SFO",
+        "seoul" to "ICN",
+        "singapore" to "SIN",
+        "bangkok" to "BKK",
+        "swiss" to "ZRH",
+        "zurich" to "ZRH",
+        "barcelona" to "BCN"
+    )
+
+    fun codeFor(destination: String): String {
+        val lower = destination.trim().lowercase(Locale.US)
+        knownCodes.firstOrNull { (needle, _) -> lower.contains(needle) }?.let { return it.second }
+        val letters = destination.filter { it.isLetter() }.uppercase(Locale.US)
+        return when {
+            letters.length >= 3 -> letters.take(3)
+            letters.isNotEmpty() -> letters.padEnd(3, 'X')
+            else -> "AERO"
+        }
+    }
+}

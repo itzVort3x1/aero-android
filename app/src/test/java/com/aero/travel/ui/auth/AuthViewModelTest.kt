@@ -17,6 +17,8 @@ import com.aero.travel.domain.preferences.FixedOfflineCacheStatsProvider
 import com.aero.travel.domain.preferences.InMemoryUserPreferencesRepository
 import com.aero.travel.domain.preferences.TravelCurrency
 import com.aero.travel.domain.preferences.TravelUnits
+import com.aero.travel.domain.trips.InMemoryTripRepository
+import com.aero.travel.domain.trips.TripDetail
 import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.theme.AeroThemeMode
 import kotlinx.coroutines.Dispatchers
@@ -337,6 +339,37 @@ class AuthViewModelTest {
         viewModel.onReturnToLogin()
         runCurrent()
         assertEquals(1, clearCacheCount)
+    }
+
+    @Test
+    fun tripRepositoryIntegration_routesToEmptyOrDeckBasedOnTripsAndClearsOnSignOut() = runTest(testDispatcher) {
+        val emptyTripsRepo = InMemoryTripRepository()
+        val authWithEmptyTrips = AuthViewModel(
+            authRepository = FakeAuthRepository(restoredSession = SAMPLE_SESSION),
+            googleIdTokenClient = FakeGoogleClient(),
+            tripRepository = emptyTripsRepo
+        )
+        runCurrent()
+        assertEquals(AeroRoute.EmptyTrips(SAMPLE_SESSION), authWithEmptyTrips.uiState.value.route)
+
+        val populatedTripsRepo = InMemoryTripRepository(
+            initialTrips = listOf(
+                TripDetail("t-1", "Kyoto", "Kyoto, Japan", "2026-10-12", "2026-10-15")
+            )
+        )
+        val authWithTrips = AuthViewModel(
+            authRepository = FakeAuthRepository(restoredSession = SAMPLE_SESSION),
+            googleIdTokenClient = FakeGoogleClient(),
+            tripRepository = populatedTripsRepo
+        )
+        runCurrent()
+        assertEquals(AeroRoute.TripsDeck(SAMPLE_SESSION), authWithTrips.uiState.value.route)
+        assertEquals(1, authWithTrips.uiState.value.passportStats.tripCount)
+
+        authWithTrips.onReturnToLogin()
+        runCurrent()
+        assertEquals(1, populatedTripsRepo.clearCacheCount)
+        assertEquals(AeroRoute.Login, authWithTrips.uiState.value.route)
     }
 
     companion object {
