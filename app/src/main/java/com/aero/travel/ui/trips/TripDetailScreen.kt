@@ -57,7 +57,6 @@ import com.aero.travel.ui.components.AeroTimelineRailCard
 import com.aero.travel.ui.components.AeroTimelineSpineItem
 import com.aero.travel.ui.components.AeroTimelineStopCard
 import com.aero.travel.ui.components.AeroWorkspaceBottomBar
-import com.aero.travel.ui.components.aeroFloatingDockColor
 import com.aero.travel.ui.components.accentColor
 import com.aero.travel.ui.components.pollCardMetadataTag
 import com.aero.travel.ui.components.visualSpec
@@ -460,7 +459,7 @@ private fun UndoDeleteBanner(
     val palette = AeroTheme.colors
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = aeroFloatingDockColor(),
+        color = palette.cardSolid,
         tonalElevation = 0.dp,
         shadowElevation = 14.dp,
         border = BorderStroke(1.dp, palette.warning),
