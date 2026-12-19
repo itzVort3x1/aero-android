@@ -53,6 +53,16 @@ import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 
 /**
+ * Translucent glass surface color for floating thumb-zone dock capsules.
+ */
+@Composable
+internal fun aeroFloatingDockColor(): Color {
+    val palette = AeroTheme.colors
+    // High-opacity frosted fill prevents sharp card text behind the dock from ghosting through without backdrop blur.
+    return palette.cardSolid.copy(alpha = if (palette.isDark) 0.95f else 0.97f)
+}
+
+/**
  * Floating 5-tab thumb dock (`Trips`, `Plan`, `Map`, `Live`, `Vault`) matching AERO Travel OS specs.
  */
 @Composable
@@ -69,7 +79,9 @@ fun AeroWorkspaceBottomBar(
             .fillMaxWidth()
             .testTag("workspace_bottom_bar"),
         shape = RoundedCornerShape(24.dp),
-        color = palette.cardSolid,
+        color = aeroFloatingDockColor(),
+        tonalElevation = 0.dp,
+        shadowElevation = 16.dp,
         border = BorderStroke(1.dp, palette.border)
     ) {
         Row(
@@ -160,7 +172,9 @@ fun AeroThumbDaySwitcherBar(
             .fillMaxWidth()
             .testTag("thumb_day_switcher"),
         shape = RoundedCornerShape(22.dp),
-        color = palette.cardSurface,
+        color = aeroFloatingDockColor(),
+        tonalElevation = 0.dp,
+        shadowElevation = 14.dp,
         border = BorderStroke(1.dp, palette.border)
     ) {
         Row(
@@ -290,7 +304,9 @@ fun AeroReorderDockBar(
             .fillMaxWidth()
             .testTag("reorder_dock_bar"),
         shape = RoundedCornerShape(22.dp),
-        color = palette.cardSurface,
+        color = aeroFloatingDockColor(),
+        tonalElevation = 0.dp,
+        shadowElevation = 14.dp,
         border = BorderStroke(1.dp, palette.border)
     ) {
         Row(

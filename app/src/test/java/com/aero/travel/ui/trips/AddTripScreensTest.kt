@@ -5,6 +5,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
@@ -16,6 +18,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -444,7 +447,7 @@ class AddTripScreensTest {
         val day1PollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first {
             it.title.startsWith("Lunch Consensus")
         }.id
-        composeRule.onNodeWithTag("poll_${day1PollStopId}_option_B").performScrollTo().performClick()
+        scrollClearOfFloatingDock("poll_${day1PollStopId}_option_B").performClick()
         composeRule.waitForIdle()
         assertEquals(
             "B",
@@ -491,7 +494,7 @@ class AddTripScreensTest {
         val transitPollId = viewModel.uiState.value.activeTripDetail!!.stops.first {
             it.title == "Evening Transfer Vote?"
         }.id
-        composeRule.onNodeWithTag("trip_stop_card_$transitPollId").performScrollTo().performTouchInput {
+        scrollClearOfFloatingDock("trip_stop_card_$transitPollId").performTouchInput {
             click(Offset(centerX, 18f))
         }
         composeRule.onNodeWithTag("stop_detail_sheet").assertIsDisplayed()
@@ -504,7 +507,7 @@ class AddTripScreensTest {
         composeRule.onNodeWithText("Evening Transfer Vote?").performScrollTo().assertIsDisplayed()
 
         // Delete permanently via Edit Sheet red Delete CTA
-        composeRule.onNodeWithTag("trip_stop_card_$transitPollId").performScrollTo().performTouchInput {
+        scrollClearOfFloatingDock("trip_stop_card_$transitPollId").performTouchInput {
             click(Offset(centerX, 18f))
         }
         composeRule.waitForIdle()
@@ -568,5 +571,23 @@ class AddTripScreensTest {
                 .assertIsDisplayed()
                 .assertHeightIsAtLeast(44.dp)
         }
+    }
+
+    private fun scrollClearOfFloatingDock(tag: String): SemanticsNodeInteraction {
+        val node = composeRule.onNodeWithTag(tag).performScrollTo()
+        val dockNodes = composeRule.onAllNodes(hasTestTag("workspace_bottom_dock")).fetchSemanticsNodes()
+        val scrollNodes = composeRule.onAllNodes(hasTestTag("workspace_scroll_container")).fetchSemanticsNodes()
+        if (dockNodes.isNotEmpty() && scrollNodes.isNotEmpty()) {
+            val dockTop = dockNodes.first().boundsInWindow.top
+            val nodeBottom = node.fetchSemanticsNode().boundsInWindow.bottom
+            if (nodeBottom > dockTop) {
+                composeRule.onNodeWithTag("workspace_scroll_container")
+                    .performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+                        action.invoke(0f, (nodeBottom - dockTop) + 48f)
+                    }
+                composeRule.waitForIdle()
+            }
+        }
+        return composeRule.onNodeWithTag(tag)
     }
 }

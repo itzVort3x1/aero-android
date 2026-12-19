@@ -1,7 +1,10 @@
 package com.aero.travel.ui.components
 
 import android.provider.Settings
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,16 +20,21 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.aero.travel.ui.theme.AeroTheme
@@ -139,9 +147,10 @@ fun AeroScreenShell(
 }
 
 /**
- * Edge-to-edge workspace container that keeps primary content scrollable above a
- * permanently pinned thumb-zone bottom bar (such as day switcher + 5-tab navigation dock).
+ * Edge-to-edge workspace container whose primary content scrolls full-height underneath
+ * floating thumb-zone glass capsules (day switcher / Add Stop bar and 5-tab navigation dock).
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AeroPinnedWorkspaceShell(
     modifier: Modifier = Modifier,
@@ -151,6 +160,27 @@ fun AeroPinnedWorkspaceShell(
 ) {
     val palette = AeroTheme.colors
     val spacing = AeroTheme.spacing
+    val density = LocalDensity.current
+    var floatingDockHeightPx by remember { mutableIntStateOf(0) }
+    val dockClearance = with(density) { floatingDockHeightPx.toDp() }
+    val defaultBringIntoView = LocalBringIntoViewSpec.current
+    val floatingBringIntoViewSpec = remember(floatingDockHeightPx, defaultBringIntoView) {
+        object : BringIntoViewSpec {
+            override fun calculateScrollDistance(
+                offset: Float,
+                size: Float,
+                containerSize: Float
+            ): Float {
+                val safeContainerSize = (containerSize - floatingDockHeightPx.toFloat())
+                    .coerceAtLeast(size)
+                return defaultBringIntoView.calculateScrollDistance(
+                    offset = offset,
+                    size = size,
+                    containerSize = safeContainerSize
+                )
+            }
+        }
+    }
 
     Box(
         modifier = modifier
@@ -161,35 +191,40 @@ fun AeroPinnedWorkspaceShell(
             TopographicContourBackdrop()
         }
 
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
         ) {
+            CompositionLocalProvider(LocalBringIntoViewSpec provides floatingBringIntoViewSpec) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .testTag("workspace_scroll_container")
+                        .verticalScroll(rememberScrollState())
+                        .padding(
+                            start = spacing.screenHorizontal,
+                            end = spacing.screenHorizontal,
+                            top = spacing.md,
+                            bottom = spacing.md + dockClearance
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(spacing.md),
+                    content = content
+                )
+            }
+
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
+                    .onSizeChanged { floatingDockHeightPx = it.height }
                     .padding(
-                        horizontal = spacing.screenHorizontal,
-                        vertical = spacing.md
-                    ),
-                verticalArrangement = Arrangement.spacedBy(spacing.md),
-                content = content
-            )
-
-            HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(palette.background.copy(alpha = 0.94f))
-                    .padding(
-                        horizontal = spacing.screenHorizontal,
-                        vertical = spacing.sm
-                    ),
-                verticalArrangement = Arrangement.spacedBy(spacing.sm),
+                        start = spacing.screenHorizontal,
+                        end = spacing.screenHorizontal,
+                        bottom = 8.dp
+                    )
+                    .testTag("workspace_bottom_dock"),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 content = pinnedBottomBar
             )
