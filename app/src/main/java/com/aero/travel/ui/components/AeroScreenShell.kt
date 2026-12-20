@@ -221,7 +221,7 @@ fun AeroPinnedWorkspaceShell(
                     .padding(
                         start = spacing.screenHorizontal,
                         end = spacing.screenHorizontal,
-                        bottom = 8.dp
+                        bottom = 6.dp
                     )
                     .testTag("workspace_bottom_dock"),
                 verticalArrangement = Arrangement.spacedBy(6.dp),

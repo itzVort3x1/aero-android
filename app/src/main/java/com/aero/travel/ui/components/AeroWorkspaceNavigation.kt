@@ -68,7 +68,7 @@ fun AeroWorkspaceBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .testTag("workspace_bottom_bar"),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         color = palette.cardSolid,
         tonalElevation = 0.dp,
         shadowElevation = 16.dp,
@@ -77,7 +77,7 @@ fun AeroWorkspaceBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
+                .padding(horizontal = 4.dp, vertical = 3.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -90,7 +90,7 @@ fun AeroWorkspaceBottomBar(
                     modifier = Modifier
                         .weight(1f)
                         .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget)
-                        .clip(RoundedCornerShape(18.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(if (isSelected) palette.glow else Color.Transparent)
                         .clickable(role = Role.Tab) {
                             haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -104,21 +104,22 @@ fun AeroWorkspaceBottomBar(
                     contentAlignment = Alignment.Center
                 ) {
                     Column(
-                        modifier = Modifier.padding(vertical = 6.dp),
+                        modifier = Modifier.padding(vertical = 3.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                        verticalArrangement = Arrangement.spacedBy(1.dp)
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = if (tab == AeroWorkspaceTab.LIVE && !isSelected) palette.warning else contentTint,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                         Text(
                             text = tab.label,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 11.sp
+                                fontSize = 10.sp,
+                                lineHeight = 12.sp
                             ),
                             color = contentTint,
                             maxLines = 1
