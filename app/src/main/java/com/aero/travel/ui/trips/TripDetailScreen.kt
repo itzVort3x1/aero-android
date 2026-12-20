@@ -524,6 +524,36 @@ private fun PlanHeaderBar(
     onOpenShareSheet: () -> Unit
 ) {
     val palette = AeroTheme.colors
+    AeroTripHeaderChrome(
+        eyebrow = trip.headerCoordinatesEyebrow(),
+        title = trip.title,
+        statusLabel = if (isMutatingStop) "SYNCING..." else "SYNCED • OFFLINE READY",
+        statusColor = if (isMutatingStop) palette.accent else palette.success,
+        backButtonLabel = backButtonLabel,
+        backButtonTestTag = backButtonTestTag,
+        onBackToTrips = onBackToTrips,
+        onOpenShareSheet = onOpenShareSheet
+    )
+}
+
+/**
+ * Shared top navigation bar + destination/title header chrome reused between
+ * loaded [TripDetailScreen] and its content-matched [TripDetailLoadingScreen] skeleton.
+ */
+@Composable
+internal fun AeroTripHeaderChrome(
+    eyebrow: String,
+    title: String?,
+    statusLabel: String,
+    statusColor: Color,
+    backButtonLabel: String,
+    backButtonTestTag: String,
+    onBackToTrips: () -> Unit,
+    onOpenShareSheet: (() -> Unit)?,
+    titleSkeletonContent: (@Composable () -> Unit)? = null,
+    shareSkeletonContent: (@Composable () -> Unit)? = null
+) {
+    val palette = AeroTheme.colors
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -549,8 +579,8 @@ private fun PlanHeaderBar(
         }
 
         AeroStatusPill(
-            label = if (isMutatingStop) "SYNCING..." else "SYNCED • OFFLINE READY",
-            indicatorColor = if (isMutatingStop) palette.accent else palette.success
+            label = statusLabel,
+            indicatorColor = statusColor
         )
     }
 
@@ -561,38 +591,46 @@ private fun PlanHeaderBar(
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                text = trip.headerCoordinatesEyebrow(),
+                text = eyebrow,
                 style = AeroTextStyles.telemetryMono,
                 color = palette.accent,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = trip.title,
-                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, fontWeight = FontWeight.Black),
-                color = palette.primaryText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (!title.isNullOrBlank()) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, fontWeight = FontWeight.Black),
+                    color = palette.primaryText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                titleSkeletonContent?.invoke()
+            }
         }
         Spacer(modifier = Modifier.width(8.dp))
-        Surface(
-            onClick = onOpenShareSheet,
-            shape = RoundedCornerShape(16.dp),
-            color = palette.cardSurface,
-            border = BorderStroke(1.dp, palette.border),
-            modifier = Modifier
-                .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget)
-                .testTag("share_trip_button")
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+        if (onOpenShareSheet != null) {
+            Surface(
+                onClick = onOpenShareSheet,
+                shape = RoundedCornerShape(16.dp),
+                color = palette.cardSurface,
+                border = BorderStroke(1.dp, palette.border),
+                modifier = Modifier
+                    .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget)
+                    .testTag("share_trip_button")
             ) {
-                Text("Share", style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = palette.primaryText)
-                Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.warning, modifier = Modifier.size(14.dp))
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("Share", style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = palette.primaryText)
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.warning, modifier = Modifier.size(14.dp))
+                }
             }
+        } else {
+            shareSkeletonContent?.invoke()
         }
     }
 }
