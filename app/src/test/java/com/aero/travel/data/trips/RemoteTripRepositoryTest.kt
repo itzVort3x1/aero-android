@@ -11,8 +11,8 @@ import com.aero.travel.domain.trips.AddStopInput
 import com.aero.travel.domain.trips.AiDraftDay
 import com.aero.travel.domain.trips.AiDraftStop
 import com.aero.travel.domain.trips.AiDraftTrip
-import com.aero.travel.domain.trips.FoodPoll
-import com.aero.travel.domain.trips.FoodPollOption
+import com.aero.travel.domain.trips.GroupPoll
+import com.aero.travel.domain.trips.PollOption
 import com.aero.travel.domain.trips.StopRichMetadataCodec
 import com.aero.travel.domain.trips.TripRole
 import com.aero.travel.domain.trips.TripStopType
@@ -200,14 +200,14 @@ class RemoteTripRepositoryTest {
     }
 
     @Test
-    fun voteFoodPollPresenceAndShareLink_persistLocallyAndSyncBackend() = runTest {
+    fun voteGroupPollPresenceAndShareLink_persistLocallyAndSyncBackend() = runTest {
         val encodedNotes = StopRichMetadataCodec.encode(
             visibleNotes = "Lunch vote",
-            foodPoll = FoodPoll(
+            groupPoll = GroupPoll(
                 question = "Lunch Consensus: Soba or Kaiseki?",
                 options = listOf(
-                    FoodPollOption("A", "Yoshimura River Soba", baseVotes = 2),
-                    FoodPollOption("B", "Shoraian Tofu Kaiseki", baseVotes = 1)
+                    PollOption("A", "Yoshimura River Soba", baseVotes = 2),
+                    PollOption("B", "Shoraian Tofu Kaiseki", baseVotes = 1)
                 ),
                 selectedOptionId = "A"
             ),
@@ -234,14 +234,14 @@ class RemoteTripRepositoryTest {
         // 1) Load detail
         server.enqueue(MockResponse().setResponseCode(200).setBody(tripJson))
         val initial = repository.getTripDetail("trip-poll").getOrThrow()
-        assertEquals("A", initial.stops.first().foodPoll?.selectedOptionId)
+        assertEquals("A", initial.stops.first().groupPoll?.selectedOptionId)
 
         // 2) Vote Option B -> outbox sync + refreshed detail
         server.enqueue(MockResponse().setResponseCode(200).setBody("""{"serverTime":"2026-10-12T00:00:00Z","appliedCount":1}"""))
         server.enqueue(MockResponse().setResponseCode(200).setBody(tripJson))
-        val voted = repository.voteFoodPoll("trip-poll", "s1", "B").getOrThrow()
-        assertEquals("B", voted.stops.first().foodPoll?.selectedOptionId)
-        assertEquals(50, voted.stops.first().foodPoll?.percentageFor(voted.stops.first().foodPoll!!.options[1]))
+        val voted = repository.voteGroupPoll("trip-poll", "s1", "B").getOrThrow()
+        assertEquals("B", voted.stops.first().groupPoll?.selectedOptionId)
+        assertEquals(50, voted.stops.first().groupPoll?.percentageFor(voted.stops.first().groupPoll!!.options[1]))
         server.takeRequest() // GET detail
         val voteSyncReq = server.takeRequest()
         assertEquals("/api/trips/trip-poll/sync", voteSyncReq.path)
@@ -258,6 +258,23 @@ class RemoteTripRepositoryTest {
         val share = repository.createShareLink("trip-poll", TripRole.VIEWER).getOrThrow()
         assertTrue(share.fullShareUrl.endsWith("/api/shared/tok123"))
         assertEquals("/api/trips/trip-poll/share-link", server.takeRequest().path)
+
+        // 4) Cross-day move uses atomic DELETE_STOP + UPSERT_STOP batch so backend updates dayId cleanly
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"serverTime":"2026-10-12T00:00:00Z","appliedCount":2}"""))
+        server.enqueue(MockResponse().setResponseCode(200).setBody(tripJson))
+        val stopToMove = voted.stops.first()
+        val moved = repository.moveStopToDay(
+            tripId = "trip-poll",
+            stop = stopToMove,
+            targetDayId = "d2",
+            targetDayDateIso = "2026-10-13",
+            input = stopToMove.toUpsertInput()
+        )
+        assertTrue(moved.isSuccess)
+        val moveSyncBody = server.takeRequest().body.readUtf8()
+        assertTrue(moveSyncBody.contains("DELETE_STOP"))
+        assertTrue(moveSyncBody.contains("UPSERT_STOP"))
+        assertTrue(moveSyncBody.contains("\"dayId\":\"d2\""))
     }
 
     @Test

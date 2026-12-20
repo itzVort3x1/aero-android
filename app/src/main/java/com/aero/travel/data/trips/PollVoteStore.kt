@@ -8,16 +8,16 @@ import kotlinx.serialization.json.Json
 import java.io.File
 
 /**
- * Sandbox persistence for the traveler's inline Group Food Poll votes so voting works cleanly
- * across offline restarts and read-only/demo sessions in <16ms.
+ * Sandbox persistence for the traveler's inline Group Poll votes across any stop category
+ * (Food, Activity, Hotel, Transit), so voting works across offline restarts and demo mode.
  */
-interface FoodPollVoteStore {
+interface PollVoteStore {
     suspend fun getAllVotes(): Map<String, String>
     suspend fun saveVote(stopId: String, optionId: String)
     suspend fun clear()
 }
 
-class InMemoryFoodPollVoteStore : FoodPollVoteStore {
+class InMemoryPollVoteStore : PollVoteStore {
     private val votes = linkedMapOf<String, String>()
     override suspend fun getAllVotes(): Map<String, String> = votes.toMap()
     override suspend fun saveVote(stopId: String, optionId: String) {
@@ -33,17 +33,22 @@ private data class PersistedPollVotes(
     val votesByStopId: Map<String, String> = emptyMap()
 )
 
-class FileFoodPollVoteStore(
+class FilePollVoteStore(
     context: Context,
     private val json: Json = Json { ignoreUnknownKeys = true; explicitNulls = false }
-) : FoodPollVoteStore {
+) : PollVoteStore {
 
     private val voteFile = File(context.applicationContext.filesDir, FILE_NAME)
+    private val legacyVoteFile = File(context.applicationContext.filesDir, LEGACY_FILE_NAME)
 
     override suspend fun getAllVotes(): Map<String, String> = withContext(Dispatchers.IO) {
-        if (!voteFile.exists()) return@withContext emptyMap()
+        val source = when {
+            voteFile.exists() -> voteFile
+            legacyVoteFile.exists() -> legacyVoteFile
+            else -> return@withContext emptyMap()
+        }
         runCatching {
-            json.decodeFromString(PersistedPollVotes.serializer(), voteFile.readText()).votesByStopId
+            json.decodeFromString(PersistedPollVotes.serializer(), source.readText()).votesByStopId
         }.getOrDefault(emptyMap())
     }
 
@@ -53,9 +58,8 @@ class FileFoodPollVoteStore(
     }
 
     override suspend fun clear() = withContext(Dispatchers.IO) {
-        if (voteFile.exists()) {
-            voteFile.delete()
-        }
+        if (voteFile.exists()) voteFile.delete()
+        if (legacyVoteFile.exists()) legacyVoteFile.delete()
         Unit
     }
 
@@ -72,6 +76,7 @@ class FileFoodPollVoteStore(
     }
 
     companion object {
-        private const val FILE_NAME = "aero_food_poll_votes.json"
+        private const val FILE_NAME = "aero_poll_votes.json"
+        private const val LEGACY_FILE_NAME = "aero_food_poll_votes.json"
     }
 }

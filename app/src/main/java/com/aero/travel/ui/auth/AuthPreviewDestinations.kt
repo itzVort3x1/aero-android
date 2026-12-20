@@ -85,7 +85,7 @@ fun SkeletonHandoffScreen(
 
 /**
  * Guest Kyoto Demo interactive Plan workspace reachable from "Explore Kyoto Demo (No Sign-In)".
- * Uses a local InMemoryTripRepository so food polls, QR passes, day switching, and + Stop work live offline.
+ * Uses a local InMemoryTripRepository so group polls, QR passes, day switching, and + Stop work live offline.
  */
 @Composable
 fun KyotoDemoPreviewScreen(
@@ -130,9 +130,13 @@ fun KyotoDemoPreviewScreen(
                 OnlineViewer("ken", "Ken", "timeline"),
                 OnlineViewer("maya", "Maya", "timeline")
             ),
-            onVoteFoodPoll = demoViewModel::onVoteFoodPoll,
-            onAddFoodPollOption = demoViewModel::onAddFoodPollOption,
-            onCreateFoodPollForStop = demoViewModel::onCreateFoodPollForStop,
+            onVotePoll = demoViewModel::onVotePoll,
+            onAddPollOption = demoViewModel::onAddPollOption,
+            onEditStop = demoViewModel::onEditStop,
+            onMoveStopInDay = demoViewModel::onMoveStopInDay,
+            deletedStopUndo = state.deletedStopUndo,
+            onUndoDeleteStop = demoViewModel::onUndoDeleteStop,
+            onDismissUndoDelete = demoViewModel::onDismissUndoDelete,
             isGeneratingShareLink = state.isGeneratingShareLink,
             shareLinkInfo = state.shareLinkInfo,
             shareError = state.shareError,

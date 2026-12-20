@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 /**
- * Serializes optional rich itinerary metadata (group food polls, perforated transit leg details,
+ * Serializes optional rich itinerary metadata (universal group polls, perforated transit leg details,
  * district weather tags, EXIF photo preview stamps) cleanly inside backend stop notes so trips sync
  * with zero PostgreSQL schema breakage while stripping internal tags from visible UI copy.
  */
@@ -58,7 +58,7 @@ object StopRichMetadataCodec {
 
     data class DecodedStopMetadata(
         val visibleNotes: String?,
-        val foodPoll: FoodPoll? = null,
+        val groupPoll: GroupPoll? = null,
         val transitMeta: TransitStopMeta? = null,
         val districtLabel: String? = null,
         val weatherLabel: String? = null,
@@ -67,9 +67,21 @@ object StopRichMetadataCodec {
         val fallbackConfirmationCode: String? = null
     )
 
+    /** Convenience wrapper encoding all rich metadata fields from an existing [TripStop]. */
+    fun encodeStop(stop: TripStop, groupPollOverride: GroupPoll? = stop.groupPoll): String? = encode(
+        visibleNotes = stop.notes,
+        groupPoll = groupPollOverride,
+        transitMeta = stop.transitMeta,
+        districtLabel = stop.districtLabel,
+        weatherLabel = stop.weatherLabel,
+        photoTimestamps = stop.photoTimestamps,
+        exifExtraCount = stop.exifExtraCount,
+        fallbackConfirmationCode = stop.confirmationCode
+    )
+
     fun encode(
         visibleNotes: String?,
-        foodPoll: FoodPoll? = null,
+        groupPoll: GroupPoll? = null,
         transitMeta: TransitStopMeta? = null,
         districtLabel: String? = null,
         weatherLabel: String? = null,
@@ -78,7 +90,7 @@ object StopRichMetadataCodec {
         fallbackConfirmationCode: String? = null
     ): String? {
         val cleanNotes = stripTag(visibleNotes)
-        val hasRichFields = foodPoll != null ||
+        val hasRichFields = groupPoll != null ||
             transitMeta != null ||
             !districtLabel.isNullOrBlank() ||
             !weatherLabel.isNullOrBlank() ||
@@ -89,7 +101,7 @@ object StopRichMetadataCodec {
         if (!hasRichFields) return cleanNotes
 
         val payload = RichMetaPayload(
-            poll = foodPoll?.let { poll ->
+            poll = groupPoll?.let { poll ->
                 PollPayload(
                     question = poll.question,
                     options = poll.options.map { PollOptionPayload(it.id, it.label, it.baseVotes) },
@@ -144,9 +156,9 @@ object StopRichMetadataCodec {
         }.getOrNull() ?: return DecodedStopMetadata(visibleNotes = visible)
 
         val poll = parsed.poll?.let { p ->
-            val options = p.options.map { FoodPollOption(it.id, it.label, it.baseVotes) }
+            val options = p.options.map { PollOption(it.id, it.label, it.baseVotes) }
             if (options.isNotEmpty()) {
-                FoodPoll(question = p.question, options = options, selectedOptionId = p.selectedOptionId)
+                GroupPoll(question = p.question, options = options, selectedOptionId = p.selectedOptionId)
             } else {
                 null
             }
@@ -165,7 +177,7 @@ object StopRichMetadataCodec {
         }
         return DecodedStopMetadata(
             visibleNotes = visible,
-            foodPoll = poll,
+            groupPoll = poll,
             transitMeta = transit,
             districtLabel = parsed.districtLabel,
             weatherLabel = parsed.weatherLabel,

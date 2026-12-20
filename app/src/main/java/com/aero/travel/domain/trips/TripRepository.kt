@@ -41,11 +41,25 @@ interface TripRepository {
 
     suspend fun deleteStop(tripId: String, stopId: String): Result<TripDetail>
 
-    suspend fun voteFoodPoll(
+    suspend fun reorderDayStops(
+        tripId: String,
+        dayId: String,
+        reorderedStopIds: List<String>
+    ): Result<TripDetail> = Result.failure(UnsupportedOperationException("Reorder unavailable"))
+
+    suspend fun moveStopToDay(
+        tripId: String,
+        stop: TripStop,
+        targetDayId: String,
+        targetDayDateIso: String,
+        input: AddStopInput
+    ): Result<TripDetail> = Result.failure(UnsupportedOperationException("Move stop unavailable"))
+
+    suspend fun voteGroupPoll(
         tripId: String,
         stopId: String,
         optionId: String
-    ): Result<TripDetail> = Result.failure(UnsupportedOperationException("Food voting unavailable"))
+    ): Result<TripDetail> = Result.failure(UnsupportedOperationException("Group voting unavailable"))
 
     suspend fun pingPresence(
         tripId: String,

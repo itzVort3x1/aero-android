@@ -3,6 +3,7 @@ package com.aero.travel
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -10,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.aero.travel.domain.auth.AeroUser
@@ -119,7 +121,7 @@ class AddTripInstrumentedTest {
                             OnlineViewer("u-k", "Ken", "timeline"),
                             OnlineViewer("u-m", "Maya", "timeline")
                         ),
-                        onVoteFoodPoll = viewModel::onVoteFoodPoll
+                        onVotePoll = viewModel::onVotePoll
                     )
                 }
             }
@@ -139,10 +141,25 @@ class AddTripInstrumentedTest {
         }
         composeRule.onNodeWithText("Autumn in Kyoto & Osaka").assertIsDisplayed()
         composeRule.onNodeWithText("Lunch Consensus: Soba or Kaiseki?").performScrollTo().assertIsDisplayed()
-        val pollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.foodPoll != null }.id
-        composeRule.onNodeWithTag("food_poll_${pollStopId}_option_B").performScrollTo().performClick()
+        val pollStopId = viewModel.uiState.value.activeTripDetail!!.stops.first { it.groupPoll != null }.id
+        val optionTag = "poll_${pollStopId}_option_B"
+        val optionNode = composeRule.onNodeWithTag(optionTag).performScrollTo()
+        val dockNodes = composeRule.onAllNodes(hasTestTag("workspace_bottom_dock")).fetchSemanticsNodes()
+        val scrollNodes = composeRule.onAllNodes(hasTestTag("workspace_scroll_container")).fetchSemanticsNodes()
+        if (dockNodes.isNotEmpty() && scrollNodes.isNotEmpty()) {
+            val dockTop = dockNodes.first().boundsInWindow.top
+            val nodeBottom = optionNode.fetchSemanticsNode().boundsInWindow.bottom
+            if (nodeBottom > dockTop) {
+                composeRule.onNodeWithTag("workspace_scroll_container")
+                    .performSemanticsAction(SemanticsActions.ScrollBy) { action ->
+                        action.invoke(0f, (nodeBottom - dockTop) + 48f)
+                    }
+                composeRule.waitForIdle()
+            }
+        }
+        composeRule.onNodeWithTag(optionTag).performClick()
         composeRule.waitUntil(timeoutMillis = 3_000L) {
-            viewModel.uiState.value.activeTripDetail?.stops?.first { it.id == pollStopId }?.foodPoll?.selectedOptionId == "B"
+            viewModel.uiState.value.activeTripDetail?.stops?.first { it.id == pollStopId }?.groupPoll?.selectedOptionId == "B"
         }
     }
 }

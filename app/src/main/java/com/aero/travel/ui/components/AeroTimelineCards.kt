@@ -19,18 +19,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.QrCode2
-import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.Train
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -38,9 +38,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,26 +51,85 @@ import com.aero.travel.domain.trips.TransitStopMeta
 import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 
+/**
+ * Calm inline reorder bar displayed on every timeline card only while Reorder Mode (`ui_2d`) is active.
+ */
 @Composable
-internal fun AeroStopDeleteIconButton(
+fun AeroCardReorderStrip(
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    isBusy: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    moveUpTestTag: String,
+    moveDownTestTag: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = AeroTheme.colors
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        AeroDashedDivider()
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "≡ Drag to reorder",
+                style = AeroTextStyles.telemetryMono.copy(fontSize = 11.sp),
+                color = palette.mutedText
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ReorderDirectionButton(
+                    icon = Icons.Rounded.ArrowUpward,
+                    contentDescription = "Move Up",
+                    enabled = canMoveUp && !isBusy,
+                    onClick = onMoveUp,
+                    testTag = moveUpTestTag
+                )
+                ReorderDirectionButton(
+                    icon = Icons.Rounded.ArrowDownward,
+                    contentDescription = "Move Down",
+                    enabled = canMoveDown && !isBusy,
+                    onClick = onMoveDown,
+                    testTag = moveDownTestTag
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReorderDirectionButton(
+    icon: ImageVector,
     contentDescription: String,
     enabled: Boolean,
     onClick: () -> Unit,
     testTag: String
 ) {
-    IconButton(
+    val palette = AeroTheme.colors
+    Surface(
         onClick = onClick,
         enabled = enabled,
+        shape = RoundedCornerShape(12.dp),
+        color = palette.cardSolid,
+        border = BorderStroke(1.dp, palette.border),
         modifier = Modifier
-            .size(30.dp)
+            .defaultMinSize(minWidth = 40.dp, minHeight = 36.dp)
+            .alpha(if (enabled) 1f else 0.35f)
             .testTag(testTag)
+            .semantics { this.contentDescription = contentDescription }
     ) {
-        Icon(
-            imageVector = Icons.Rounded.DeleteOutline,
-            contentDescription = contentDescription,
-            tint = AeroTheme.colors.mutedText,
-            modifier = Modifier.size(16.dp)
-        )
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = palette.primaryText,
+                modifier = Modifier.size(16.dp)
+            )
+        }
     }
 }
 
@@ -130,69 +192,75 @@ fun AeroTimelineSpineItem(
 }
 
 /**
- * Perforated ticket card rendered on the timeline for rail/flight/transit stops with a 1-tap Show QR action.
+ * Serene perforated ticket card (`ui_2_spatial_timeline`). Tapping the card opens the Stop Detail/Edit
+ * sheet; long-pressing enters Calm Reorder Mode; tapping `Show QR` opens the boarding pass directly.
  */
 @Composable
 fun AeroTimelineRailCard(
     timeLabel: String,
     transit: TransitStopMeta,
     confirmationCode: String?,
-    isMutating: Boolean,
     onShowQrClick: () -> Unit,
-    onDeleteClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    showQrTestTag: String = "show_qr_button",
-    deleteTestTag: String = "delete_stop_button"
+    onCardClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    reorderControls: (@Composable () -> Unit)? = null,
+    showQrTestTag: String = "show_qr_button"
 ) {
     val palette = AeroTheme.colors
     val haptics = LocalHapticFeedback.current
 
     AeroTicketCard(
         modifier = modifier,
+        onClick = onCardClick,
+        onLongClick = onLongClick,
         stubContent = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = transit.seatInfo.ifBlank { "Offline ticket cached" },
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                    color = palette.mutedText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Surface(
-                    onClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                        onShowQrClick()
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.glow,
-                    modifier = Modifier
-                        .defaultMinSize(minHeight = 36.dp)
-                        .testTag(showQrTestTag)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    Text(
+                        text = transit.seatInfo.ifBlank { "Offline ticket cached" },
+                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                        color = palette.mutedText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Surface(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onShowQrClick()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = palette.glow,
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .testTag(showQrTestTag)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.QrCode2,
-                            contentDescription = null,
-                            tint = palette.success,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = if (transit.offlineQrReady) "✓ Show QR" else "Show QR",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                            color = palette.success
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.QrCode2,
+                                contentDescription = null,
+                                tint = palette.success,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = if (transit.offlineQrReady) "✓ Show QR" else "Show QR",
+                                style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
+                                color = palette.success
+                            )
+                        }
                     }
                 }
+                reorderControls?.invoke()
             }
         }
     ) {
@@ -208,21 +276,8 @@ fun AeroTimelineRailCard(
                 maxLines = 1,
                 modifier = Modifier.weight(1f)
             )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (!confirmationCode.isNullOrBlank()) {
-                    AeroTelemetryTag(text = "#$confirmationCode")
-                }
-                if (onDeleteClick != null) {
-                    AeroStopDeleteIconButton(
-                        contentDescription = "Remove transit pass",
-                        enabled = !isMutating,
-                        onClick = onDeleteClick,
-                        testTag = deleteTestTag
-                    )
-                }
+            if (!confirmationCode.isNullOrBlank()) {
+                AeroTelemetryTag(text = "#$confirmationCode")
             }
         }
 
@@ -267,7 +322,9 @@ fun AeroTimelineRailCard(
 }
 
 /**
- * Activity / hotel / plain-food timeline card with district weather & optional EXIF photo preview strip.
+ * Calm Activity / Food / Hotel timeline card (`ui_2_spatial_timeline`) with district weather
+ * and optional EXIF photo preview strip. Tap anywhere on the card for Stop Detail/Edit; long-press
+ * to reorder stops within the day.
  */
 @Composable
 fun AeroTimelineStopCard(
@@ -279,20 +336,19 @@ fun AeroTimelineStopCard(
     confirmationCode: String?,
     photoTimestamps: List<String>,
     exifExtraCount: Int,
-    canStartFoodPoll: Boolean,
-    isMutating: Boolean,
-    onStartFoodPoll: (() -> Unit)?,
-    onPhotoStripClick: (() -> Unit)?,
-    onDeleteClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    deleteTestTag: String = "delete_stop_button",
-    startPollTestTag: String = "start_food_poll_button"
+    onPhotoStripClick: (() -> Unit)? = null,
+    onCardClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    reorderControls: (@Composable () -> Unit)? = null
 ) {
     val palette = AeroTheme.colors
 
     AeroGlassCard(
         modifier = modifier.fillMaxWidth(),
-        shape = AeroTheme.shapes.hero
+        shape = AeroTheme.shapes.hero,
+        onClick = onCardClick,
+        onLongClick = onLongClick
     ) {
         Column(
             modifier = Modifier
@@ -326,14 +382,6 @@ fun AeroTimelineStopCard(
                     if (!confirmationCode.isNullOrBlank()) {
                         AeroTelemetryTag(text = "#$confirmationCode")
                     }
-                    if (onDeleteClick != null) {
-                        AeroStopDeleteIconButton(
-                            contentDescription = "Remove $title",
-                            enabled = !isMutating,
-                            onClick = onDeleteClick,
-                            testTag = deleteTestTag
-                        )
-                    }
                 }
             }
 
@@ -360,33 +408,7 @@ fun AeroTimelineStopCard(
                 )
             }
 
-            if (canStartFoodPoll && onStartFoodPoll != null) {
-                Surface(
-                    onClick = onStartFoodPoll,
-                    shape = RoundedCornerShape(12.dp),
-                    color = palette.warning.copy(alpha = 0.14f),
-                    border = BorderStroke(1.dp, palette.warning.copy(alpha = 0.50f)),
-                    modifier = Modifier.testTag(startPollTestTag)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Restaurant,
-                            contentDescription = null,
-                            tint = palette.warning,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "Start Group Food Poll",
-                            style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp),
-                            color = palette.warning
-                        )
-                    }
-                }
-            }
+            reorderControls?.invoke()
         }
     }
 }
@@ -402,6 +424,7 @@ private fun ExifPhotoPreviewStrip(
         listOf(Color(0xFF0F766E), Color(0xFF0E7490)),
         listOf(Color(0xFFB45309), Color(0xFF9F1239))
     )
+    val tileClickModifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -413,7 +436,7 @@ private fun ExifPhotoPreviewStrip(
                     .height(54.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(Brush.linearGradient(grads[index % grads.size]))
-                    .clickable(enabled = onClick != null) { onClick?.invoke() }
+                    .then(tileClickModifier)
                     .padding(8.dp),
                 contentAlignment = Alignment.BottomStart
             ) {
@@ -431,7 +454,7 @@ private fun ExifPhotoPreviewStrip(
                     .weight(1f)
                     .height(54.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .clickable(enabled = onClick != null) { onClick?.invoke() },
+                    .then(tileClickModifier),
                 contentAlignment = Alignment.Center
             ) {
                 Canvas(modifier = Modifier.matchParentSize()) {

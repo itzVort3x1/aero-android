@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.HowToVote
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -23,6 +21,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -32,26 +32,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aero.travel.domain.trips.FoodPoll
-import com.aero.travel.domain.trips.FoodPollOption
+import com.aero.travel.domain.trips.GroupPoll
+import com.aero.travel.domain.trips.PollOption
 import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 
 /**
- * Interactive Group Food Poll Card (`12:30 • GROUP POLL`, `TAP TO VOTE`, proportional option
- * vote bars >= 48dp target height, and option addition).
+ * Adaptive interactive Group Poll Card supporting any stop category (Food, Activity, Hotel,
+ * Transit) via category-specific accent tint, icon, optional route/confirmation pill, and >= 48dp option bars.
  */
 @Composable
-fun AeroFoodPollCard(
+fun AeroGroupPollCard(
     eyebrow: String,
-    poll: FoodPoll,
-    isMutating: Boolean,
+    accentColor: Color,
+    categoryIcon: ImageVector,
+    poll: GroupPoll,
     onVoteOption: (String) -> Unit,
     onAddOptionClick: (() -> Unit)?,
-    onDeleteClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    stopIdTagPrefix: String = "poll",
-    deleteTestTag: String = "delete_poll_stop"
+    onCardClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    reorderControls: (@Composable () -> Unit)? = null,
+    notes: String? = null,
+    metadataTag: String? = null,
+    stopIdTagPrefix: String = "poll"
 ) {
     val palette = AeroTheme.colors
     val haptics = LocalHapticFeedback.current
@@ -60,7 +64,9 @@ fun AeroFoodPollCard(
     AeroGlassCard(
         modifier = modifier.fillMaxWidth(),
         shape = AeroTheme.shapes.hero,
-        borderColor = palette.warning.copy(alpha = 0.78f)
+        borderColor = accentColor.copy(alpha = 0.78f),
+        onClick = onCardClick,
+        onLongClick = onLongClick
     ) {
         Column(
             modifier = Modifier
@@ -76,49 +82,54 @@ fun AeroFoodPollCard(
                 Text(
                     text = eyebrow,
                     style = AeroTextStyles.telemetryMono,
-                    color = palette.warning,
+                    color = accentColor,
                     modifier = Modifier.weight(1f)
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text(
-                        text = "TAP TO VOTE",
-                        style = AeroTextStyles.telemetryMono.copy(fontSize = 10.sp),
-                        color = palette.mutedText
-                    )
-                    if (onDeleteClick != null) {
-                        AeroStopDeleteIconButton(
-                            contentDescription = "Remove poll",
-                            enabled = !isMutating,
-                            onClick = onDeleteClick,
-                            testTag = deleteTestTag
+                    if (!metadataTag.isNullOrBlank()) {
+                        AeroTelemetryTag(text = metadataTag)
+                    } else {
+                        Text(
+                            text = "TAP TO VOTE",
+                            style = AeroTextStyles.telemetryMono.copy(fontSize = 10.sp),
+                            color = palette.mutedText
                         )
                     }
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.HowToVote,
-                    contentDescription = null,
-                    tint = palette.warning,
-                    modifier = Modifier.size(18.dp)
-                )
-                Text(
-                    text = poll.question,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                    color = palette.primaryText
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = categoryIcon,
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = poll.question,
+                        style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
+                        color = palette.primaryText
+                    )
+                }
+                if (!notes.isNullOrBlank()) {
+                    Text(
+                        text = notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.mutedText
+                    )
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 poll.options.forEach { option ->
-                    FoodPollOptionButton(
+                    PollOptionButton(
                         option = option,
                         percentage = poll.percentageFor(option),
                         isSelected = poll.selectedOptionId == option.id,
@@ -168,13 +179,15 @@ fun AeroFoodPollCard(
                     }
                 }
             }
+
+            reorderControls?.invoke()
         }
     }
 }
 
 @Composable
-private fun FoodPollOptionButton(
-    option: FoodPollOption,
+private fun PollOptionButton(
+    option: PollOption,
     percentage: Int,
     isSelected: Boolean,
     onClick: () -> Unit,

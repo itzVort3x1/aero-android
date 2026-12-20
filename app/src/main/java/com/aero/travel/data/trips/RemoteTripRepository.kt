@@ -14,6 +14,7 @@ import com.aero.travel.domain.trips.StopRichMetadataCodec
 import com.aero.travel.domain.trips.TripDetail
 import com.aero.travel.domain.trips.TripRepository
 import com.aero.travel.domain.trips.TripRole
+import com.aero.travel.domain.trips.TripStop
 import com.aero.travel.domain.trips.TripSummary
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -127,7 +128,7 @@ class RemoteTripRepository(
     private val cacheStore: TripCacheStore,
     private val authRepository: AuthRepository,
     private val errorParser: ApiErrorParser = ApiErrorParser(),
-    private val pollVoteStore: FoodPollVoteStore = InMemoryFoodPollVoteStore()
+    private val pollVoteStore: PollVoteStore = InMemoryPollVoteStore()
 ) : TripRepository {
 
     private val _trips = MutableStateFlow<List<TripSummary>>(emptyList())
@@ -227,16 +228,21 @@ class RemoteTripRepository(
         sortOrder: Int
     ): Result<TripDetail> = executeGuarded {
         val resolvedStopId = stopId ?: UUID.randomUUID().toString()
+        val existingStop = stopId?.let { id ->
+            cacheStore.loadSnapshot().details[tripId]?.toDomain()?.stops?.firstOrNull { it.id == id }
+        }
         val encodedNotes = StopRichMetadataCodec.encode(
             visibleNotes = input.notes,
-            foodPoll = input.foodPoll,
+            groupPoll = input.groupPoll,
             transitMeta = input.transitMeta,
-            districtLabel = input.districtLabel,
-            weatherLabel = input.weatherLabel,
+            districtLabel = input.districtLabel ?: existingStop?.districtLabel,
+            weatherLabel = input.weatherLabel ?: existingStop?.weatherLabel,
+            photoTimestamps = existingStop?.photoTimestamps.orEmpty(),
+            exifExtraCount = existingStop?.exifExtraCount ?: 0,
             fallbackConfirmationCode = input.confirmationCode
         )
-        if (input.foodPoll?.selectedOptionId != null) {
-            pollVoteStore.saveVote(resolvedStopId, input.foodPoll.selectedOptionId)
+        if (input.groupPoll?.selectedOptionId != null) {
+            pollVoteStore.saveVote(resolvedStopId, input.groupPoll.selectedOptionId)
         }
         val mutation = OutboxMutationDto(
             clientMutationId = UUID.randomUUID().toString(),
@@ -246,7 +252,10 @@ class RemoteTripRepository(
             stopType = input.stopType.code,
             title = input.title.trim(),
             notes = encodedNotes,
-            startTime = formatInstantIso(dayDateIso, input.timeHhMm),
+            startTime = formatInstantIso(dayDateIso, input.timeHhMm) ?: existingStop?.startTimeIso,
+            endTime = existingStop?.endTimeIso,
+            latitude = existingStop?.latitude,
+            longitude = existingStop?.longitude,
             confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
             sortOrder = sortOrder
         )
@@ -262,7 +271,88 @@ class RemoteTripRepository(
         syncMutationAndRefresh(tripId, mutation)
     }
 
-    override suspend fun voteFoodPoll(
+    override suspend fun reorderDayStops(
+        tripId: String,
+        dayId: String,
+        reorderedStopIds: List<String>
+    ): Result<TripDetail> = executeGuarded {
+        val votes = pollVoteStore.getAllVotes()
+        val detail = cacheStore.loadSnapshot().details[tripId]?.toDomain(votes)
+            ?: tripsApi.getTripDetail(tripId).also { cacheStore.saveDetail(it) }.toDomain(votes)
+        val stopsById = detail.stops.filter { it.dayId == dayId }.associateBy { it.id }
+        val mutations = reorderedStopIds.mapIndexedNotNull { newOrder, id ->
+            val stop = stopsById[id] ?: return@mapIndexedNotNull null
+            if (stop.sortOrder == newOrder) return@mapIndexedNotNull null
+            OutboxMutationDto(
+                clientMutationId = UUID.randomUUID().toString(),
+                op = "UPSERT_STOP",
+                stopId = stop.id,
+                dayId = stop.dayId,
+                stopType = stop.stopType.code,
+                title = stop.title,
+                notes = StopRichMetadataCodec.encodeStop(stop),
+                startTime = stop.startTimeIso,
+                endTime = stop.endTimeIso,
+                latitude = stop.latitude,
+                longitude = stop.longitude,
+                confirmationCode = stop.confirmationCode,
+                sortOrder = newOrder
+            )
+        }
+        if (mutations.isEmpty()) detail else syncMutationsAndRefresh(tripId, mutations)
+    }
+
+    override suspend fun moveStopToDay(
+        tripId: String,
+        stop: TripStop,
+        targetDayId: String,
+        targetDayDateIso: String,
+        input: AddStopInput
+    ): Result<TripDetail> = executeGuarded {
+        val votes = pollVoteStore.getAllVotes()
+        val detail = cacheStore.loadSnapshot().details[tripId]?.toDomain(votes)
+            ?: tripsApi.getTripDetail(tripId).also { cacheStore.saveDetail(it) }.toDomain(votes)
+        val existingStop = detail.stops.firstOrNull { it.id == stop.id } ?: stop
+        val nextSortOrder = detail.stops.count { it.dayId == targetDayId }
+        val replacementStopId = UUID.randomUUID().toString()
+        val encodedNotes = StopRichMetadataCodec.encode(
+            visibleNotes = input.notes,
+            groupPoll = input.groupPoll,
+            transitMeta = input.transitMeta,
+            districtLabel = input.districtLabel ?: existingStop.districtLabel,
+            weatherLabel = input.weatherLabel ?: existingStop.weatherLabel,
+            photoTimestamps = existingStop.photoTimestamps,
+            exifExtraCount = existingStop.exifExtraCount,
+            fallbackConfirmationCode = input.confirmationCode
+        )
+        if (input.groupPoll?.selectedOptionId != null) {
+            pollVoteStore.saveVote(replacementStopId, input.groupPoll.selectedOptionId)
+        }
+        // Backend UpsertStopSyncHandler leaves dayId unchanged on existing IDs, so cross-day moves replace atomically.
+        val deleteOld = OutboxMutationDto(
+            clientMutationId = UUID.randomUUID().toString(),
+            op = "DELETE_STOP",
+            stopId = stop.id
+        )
+        val createMoved = OutboxMutationDto(
+            clientMutationId = UUID.randomUUID().toString(),
+            op = "UPSERT_STOP",
+            stopId = replacementStopId,
+            dayId = targetDayId,
+            stopType = input.stopType.code,
+            title = input.title.trim(),
+            notes = encodedNotes,
+            startTime = formatInstantIso(targetDayDateIso, input.timeHhMm) ?: existingStop.startTimeIso,
+            endTime = existingStop.endTimeIso,
+            latitude = existingStop.latitude,
+            longitude = existingStop.longitude,
+            confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
+            sortOrder = nextSortOrder
+        )
+        syncMutationsAndRefresh(tripId, listOf(deleteOld, createMoved))
+    }
+
+    override suspend fun voteGroupPoll(
         tripId: String,
         stopId: String,
         optionId: String
@@ -273,18 +363,9 @@ class RemoteTripRepository(
             ?: tripsApi.getTripDetail(tripId).also { cacheStore.saveDetail(it) }.toDomain(votes)
 
         val targetStop = detail.stops.firstOrNull { it.id == stopId }
-        val updatedPoll = targetStop?.foodPoll?.withVote(optionId)
+        val updatedPoll = targetStop?.groupPoll?.withVote(optionId)
         if (targetStop != null && updatedPoll != null && detail.viewerRole in setOf(TripRole.OWNER, TripRole.EDITOR)) {
-            val updatedNotes = StopRichMetadataCodec.encode(
-                visibleNotes = targetStop.notes,
-                foodPoll = updatedPoll,
-                transitMeta = targetStop.transitMeta,
-                districtLabel = targetStop.districtLabel,
-                weatherLabel = targetStop.weatherLabel,
-                photoTimestamps = targetStop.photoTimestamps,
-                exifExtraCount = targetStop.exifExtraCount,
-                fallbackConfirmationCode = targetStop.confirmationCode
-            )
+            val updatedNotes = StopRichMetadataCodec.encodeStop(targetStop, groupPollOverride = updatedPoll)
             runCatching {
                 val mutation = OutboxMutationDto(
                     clientMutationId = UUID.randomUUID().toString(),
@@ -304,11 +385,7 @@ class RemoteTripRepository(
                 return@executeGuarded syncMutationAndRefresh(tripId, mutation)
             }
         }
-        detail.copy(
-            stops = detail.stops.map { s ->
-                if (s.id == stopId && s.foodPoll != null) s.copy(foodPoll = s.foodPoll.withVote(optionId)) else s
-            }
-        )
+        detail.withPollVote(stopId, optionId)
     }
 
     private suspend fun persistAndEmitCreatedTrip(dto: TripDetailResponseDto): TripDetail {
@@ -318,8 +395,11 @@ class RemoteTripRepository(
         return domain
     }
 
-    private suspend fun syncMutationAndRefresh(tripId: String, mutation: OutboxMutationDto): TripDetail {
-        tripsApi.syncOutbox(tripId, SyncBatchRequestDto(mutations = listOf(mutation)))
+    private suspend fun syncMutationAndRefresh(tripId: String, mutation: OutboxMutationDto): TripDetail =
+        syncMutationsAndRefresh(tripId, listOf(mutation))
+
+    private suspend fun syncMutationsAndRefresh(tripId: String, mutations: List<OutboxMutationDto>): TripDetail {
+        tripsApi.syncOutbox(tripId, SyncBatchRequestDto(mutations = mutations))
         val refreshed = tripsApi.getTripDetail(tripId)
         cacheStore.saveDetail(refreshed)
         return refreshed.toDomain(pollVoteStore.getAllVotes())

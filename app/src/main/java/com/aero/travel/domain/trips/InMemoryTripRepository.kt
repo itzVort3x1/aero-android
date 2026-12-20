@@ -103,7 +103,7 @@ class InMemoryTripRepository(
                     longitude = s.longitude,
                     confirmationCode = s.confirmationCode,
                     sortOrder = idx,
-                    foodPoll = s.foodPoll,
+                    groupPoll = s.groupPoll,
                     transitMeta = s.transitMeta,
                     districtLabel = s.districtLabel,
                     weatherLabel = s.weatherLabel,
@@ -147,25 +147,13 @@ class InMemoryTripRepository(
         val existing = details[tripId] ?: return Result.failure(IllegalStateException("Trip not found"))
         val resolvedStopId = stopId ?: UUID.randomUUID().toString()
         val existingStop = existing.stops.firstOrNull { it.id == resolvedStopId }
-        val newStop = TripStop(
-            id = resolvedStopId,
+        val newStop = buildUpsertedStop(
+            resolvedStopId = resolvedStopId,
             dayId = dayId,
-            stopType = input.stopType,
-            title = input.title.trim(),
-            notes = input.notes?.trim()?.ifBlank { null },
-            startTimeIso = input.timeHhMm?.trim()?.takeIf { it.isNotEmpty() }?.let { "${dayDateIso}T$it:00Z" }
-                ?: existingStop?.startTimeIso,
-            endTimeIso = existingStop?.endTimeIso,
-            latitude = existingStop?.latitude,
-            longitude = existingStop?.longitude,
-            confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
+            dayDateIso = dayDateIso,
+            input = input,
             sortOrder = sortOrder,
-            foodPoll = input.foodPoll,
-            transitMeta = input.transitMeta ?: existingStop?.transitMeta,
-            districtLabel = input.districtLabel ?: existingStop?.districtLabel,
-            weatherLabel = input.weatherLabel ?: existingStop?.weatherLabel,
-            photoTimestamps = existingStop?.photoTimestamps.orEmpty(),
-            exifExtraCount = existingStop?.exifExtraCount ?: 0
+            existingStop = existingStop
         )
         val updatedStops = existing.stops.filterNot { it.id == resolvedStopId } + newStop
         val updated = existing.copy(stops = updatedStops)
@@ -181,17 +169,82 @@ class InMemoryTripRepository(
         return Result.success(updated)
     }
 
-    override suspend fun voteFoodPoll(tripId: String, stopId: String, optionId: String): Result<TripDetail> {
+    override suspend fun reorderDayStops(
+        tripId: String,
+        dayId: String,
+        reorderedStopIds: List<String>
+    ): Result<TripDetail> {
         forcedFailure?.let { return Result.failure(it) }
         val existing = details[tripId] ?: return Result.failure(IllegalStateException("Trip not found"))
+        val orderById = reorderedStopIds.withIndex().associate { it.value to it.index }
         val updatedStops = existing.stops.map { stop ->
-            if (stop.id == stopId && stop.foodPoll != null) {
-                stop.copy(foodPoll = stop.foodPoll.withVote(optionId))
+            if (stop.dayId == dayId) {
+                orderById[stop.id]?.let { newOrder -> stop.copy(sortOrder = newOrder) } ?: stop
             } else {
                 stop
             }
         }
         val updated = existing.copy(stops = updatedStops)
+        storeDetail(updated)
+        return Result.success(updated)
+    }
+
+    override suspend fun moveStopToDay(
+        tripId: String,
+        stop: TripStop,
+        targetDayId: String,
+        targetDayDateIso: String,
+        input: AddStopInput
+    ): Result<TripDetail> {
+        forcedFailure?.let { return Result.failure(it) }
+        val existing = details[tripId] ?: return Result.failure(IllegalStateException("Trip not found"))
+        val existingStop = existing.stops.firstOrNull { it.id == stop.id } ?: stop
+        val nextSortOrder = existing.stops.count { it.dayId == targetDayId }
+        val moved = buildUpsertedStop(
+            resolvedStopId = stop.id,
+            dayId = targetDayId,
+            dayDateIso = targetDayDateIso,
+            input = input,
+            sortOrder = nextSortOrder,
+            existingStop = existingStop
+        )
+        val updated = existing.copy(stops = existing.stops.filterNot { it.id == stop.id } + moved)
+        storeDetail(updated)
+        return Result.success(updated)
+    }
+
+    private fun buildUpsertedStop(
+        resolvedStopId: String,
+        dayId: String,
+        dayDateIso: String,
+        input: AddStopInput,
+        sortOrder: Int,
+        existingStop: TripStop?
+    ): TripStop = TripStop(
+        id = resolvedStopId,
+        dayId = dayId,
+        stopType = input.stopType,
+        title = input.title.trim(),
+        notes = input.notes?.trim()?.ifBlank { null },
+        startTimeIso = input.timeHhMm?.trim()?.takeIf { it.isNotEmpty() }?.let { "${dayDateIso}T$it:00Z" }
+            ?: existingStop?.startTimeIso,
+        endTimeIso = existingStop?.endTimeIso,
+        latitude = existingStop?.latitude,
+        longitude = existingStop?.longitude,
+        confirmationCode = input.confirmationCode?.trim()?.ifBlank { null },
+        sortOrder = sortOrder,
+        groupPoll = input.groupPoll,
+        transitMeta = if (input.stopType == TripStopType.TRANSIT) input.transitMeta ?: existingStop?.transitMeta else null,
+        districtLabel = input.districtLabel ?: existingStop?.districtLabel,
+        weatherLabel = input.weatherLabel ?: existingStop?.weatherLabel,
+        photoTimestamps = existingStop?.photoTimestamps.orEmpty(),
+        exifExtraCount = existingStop?.exifExtraCount ?: 0
+    )
+
+    override suspend fun voteGroupPoll(tripId: String, stopId: String, optionId: String): Result<TripDetail> {
+        forcedFailure?.let { return Result.failure(it) }
+        val existing = details[tripId] ?: return Result.failure(IllegalStateException("Trip not found"))
+        val updated = existing.withPollVote(stopId, optionId)
         storeDetail(updated)
         return Result.success(updated)
     }

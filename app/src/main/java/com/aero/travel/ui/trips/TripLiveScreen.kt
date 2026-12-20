@@ -44,7 +44,7 @@ fun TripLiveScreen(
 ) {
     val palette = AeroTheme.colors
     val nextStop = trip.stops.firstOrNull { it.stopType != TripStopType.TRANSIT } ?: trip.stops.firstOrNull()
-    val pollCount = trip.stops.count { it.foodPoll != null }
+    val pollCount = trip.stops.count { it.groupPoll != null }
 
     AeroPinnedWorkspaceShell(
         modifier = modifier.testTag("trip_live_screen"),
@@ -81,9 +81,9 @@ fun TripLiveScreen(
 
         AeroHeroCard(
             badgeLabel = "CURRENT STOP",
-            trailingTag = nextStop?.startTimeIso?.substringAfter('T')?.take(5) ?: "READY",
+            trailingTag = nextStop?.formattedTimeHhMm("READY") ?: "READY",
             headline = nextStop?.title ?: "Ready to plan stops",
-            subtitle = nextStop?.notes ?: "Switch to Plan to schedule stops or launch food polls."
+            subtitle = nextStop?.notes ?: "Switch to Plan to schedule stops or launch group polls."
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -128,7 +128,7 @@ fun TripLiveScreen(
                     Text("✓ READY", style = AeroTextStyles.telemetryMono, color = palette.success)
                 }
                 Text(
-                    text = "✓ ${trip.days.size} Days  •  ${trip.stops.size} Stops  •  $pollCount Food Poll${if (pollCount == 1) "" else "s"}",
+                    text = "✓ ${trip.days.size} Days  •  ${trip.stops.size} Stops  •  $pollCount Group Poll${if (pollCount == 1) "" else "s"}",
                     style = MaterialTheme.typography.bodySmall,
                     color = palette.mutedText
                 )
