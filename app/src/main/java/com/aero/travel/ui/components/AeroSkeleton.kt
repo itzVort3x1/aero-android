@@ -416,3 +416,50 @@ fun AeroSegmentedBarSkeleton(
         }
     }
 }
+
+/**
+ * Shared expedition/cockpit/passport hero skeleton placeholder matching [AeroHeroCard] proportions.
+ */
+@Composable
+fun AeroHeroSkeletonCard(
+    brush: Brush,
+    modifier: Modifier = Modifier,
+    includeActionRow: Boolean = false
+) {
+    AeroGlassCard(
+        modifier = modifier.fillMaxWidth(),
+        shape = AeroTheme.shapes.hero
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(104.dp), height = 12.dp, cornerRadius = 6.dp)
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(64.dp), height = 12.dp, cornerRadius = 6.dp)
+            }
+            AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(0.70f), height = 20.dp)
+            AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(0.88f), height = 13.dp)
+            if (includeActionRow) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    repeat(2) {
+                        AeroSkeletonBox(
+                            brush = brush,
+                            modifier = Modifier.weight(1f),
+                            height = 46.dp,
+                            cornerRadius = 14.dp
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
