@@ -739,14 +739,18 @@ class AddTripScreensTest {
 
         composeRule.onNodeWithTag("trip_detail_map_skeleton").assertIsDisplayed()
         composeRule.onNodeWithTag("map_atlas_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("map_stop_preview_skeleton").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodes(hasTestTag("trip_detail_loading_back_button")).fetchSemanticsNodes().size)
 
         tab = AeroWorkspaceTab.LIVE
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("trip_detail_live_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithText("Autumn in Kyoto").assertIsDisplayed()
 
         tab = AeroWorkspaceTab.VAULT
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("trip_detail_vault_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithText("Passes, Group Polls & Import").assertIsDisplayed()
 
         isLoading = false
         error = "Network timeout fetching itinerary."

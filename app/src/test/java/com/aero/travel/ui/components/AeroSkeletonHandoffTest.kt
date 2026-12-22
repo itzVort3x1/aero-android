@@ -57,19 +57,36 @@ class AeroSkeletonHandoffTest {
         assertEquals(0, composeRule.onAllNodes(hasText("EXCHANGING TOKEN")).fetchSemanticsNodes().size)
         assertEquals(0, composeRule.onAllNodes(hasText("AERO Backend Handshake")).fetchSemanticsNodes().size)
 
-        // ProfileSettings -> Traveler Passport skeleton
+        // ProfileSettings -> Traveler Passport + Settings + Sign Out slot skeleton
         target = AeroHandoffTarget.ProfileSettings
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profile_loading_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("passport_hero_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_loading_back_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_signout_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithText("TRAVELER PASSPORT").assertIsDisplayed()
         composeRule.onNodeWithText("Profile & Settings").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
 
-        // ByoAiWizard -> BYO-AI Importer skeleton
+        // ByoAiWizard -> BYO-AI Sync header + segmented bar + form wizard skeleton
         target = AeroHandoffTarget.ByoAiWizard
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("byo_ai_loading_screen").assertIsDisplayed()
-        composeRule.onNodeWithText("Building itinerary...").assertIsDisplayed()
+        composeRule.onNodeWithTag("byo_form_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("byo_ai_loading_back_button").assertIsDisplayed()
+        composeRule.onNodeWithText("BYO-AI • $0 API COST").assertIsDisplayed()
+        composeRule.onNodeWithText("Claude / ChatGPT Sync").assertIsDisplayed()
+        composeRule.onNodeWithText("STEP 1/3").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
+
+        // EmptyTrips (isFirstRun = true) -> Dashed onboarding card + Sample Routes skeleton
+        target = AeroHandoffTarget.TripsHome(isFirstRun = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("trips_loading_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("empty_onboarding_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithText("PASSPORT READY").assertIsDisplayed()
+        composeRule.onNodeWithText("Ready for takeoff?").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodes(hasTestTag("expedition_hero_skeleton")).fetchSemanticsNodes().size)
 
         // TripWorkspace -> Specific Trip Plan skeleton
         target = AeroHandoffTarget.TripWorkspace(
@@ -141,11 +158,15 @@ class AeroSkeletonHandoffTest {
         )
 
         assertEquals(
-            AeroHandoffTarget.TripsHome(),
+            AeroHandoffTarget.TripsHome(isFirstRun = false),
             DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.AuthHandoff, null)
         )
         assertEquals(
-            AeroHandoffTarget.TripsHome(),
+            AeroHandoffTarget.TripsHome(isFirstRun = true),
+            DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.EmptyTrips(sampleSession), null)
+        )
+        assertEquals(
+            AeroHandoffTarget.TripsHome(isFirstRun = false),
             DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.TripsDeck(sampleSession), summary)
         )
         assertEquals(

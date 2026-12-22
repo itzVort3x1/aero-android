@@ -14,12 +14,14 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aero.travel.domain.trips.TripSummary
 import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
+import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 import java.util.Locale
 
@@ -43,11 +45,12 @@ sealed interface AeroHandoffTarget {
     data class TripsHome(
         val isFirstRun: Boolean = false,
         val eyebrow: String = if (isFirstRun) "PASSPORT READY" else "VOYAGER DECK",
-        val title: String? = "Your Expeditions",
+        val title: String? = if (isFirstRun) "Ready for takeoff?" else "Your Expeditions",
         val statusLabel: String = "SYNCING TRIPS...",
-        val showHeaderActionSkeleton: Boolean = true,
-        val secondaryRowCount: Int = if (isFirstRun) 1 else 2,
-        val showActionButtons: Boolean = true,
+        val showHeaderActionSkeleton: Boolean = !isFirstRun,
+        val showEmptyOnboardingCard: Boolean = isFirstRun,
+        val secondaryRowCount: Int = 2,
+        val showActionButtons: Boolean = !isFirstRun,
         override val testTag: String = "trips_loading_screen"
     ) : AeroHandoffTarget
 
@@ -137,8 +140,8 @@ object DefaultAeroRouteHandoffResolver : AeroRouteHandoffResolver {
         when (route) {
             AeroRoute.Login,
             AeroRoute.AuthHandoff,
-            is AeroRoute.EmptyTrips,
-            is AeroRoute.TripsDeck -> AeroHandoffTarget.TripsHome()
+            is AeroRoute.TripsDeck -> AeroHandoffTarget.TripsHome(isFirstRun = false)
+            is AeroRoute.EmptyTrips -> AeroHandoffTarget.TripsHome(isFirstRun = true)
             is AeroRoute.AddTripByoAi -> AeroHandoffTarget.ByoAiWizard
             is AeroRoute.TripDetail -> AeroHandoffTarget.TripWorkspace(
                 tripSummary = selectedTripSummary,
@@ -172,6 +175,22 @@ fun AeroSkeletonHandoffHost(
     )
 }
 
+@Composable
+private fun CenteredSkeletonStatusPill(
+    label: String,
+    indicatorColor: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.Center
+    ) {
+        AeroStatusPill(
+            label = label,
+            indicatorColor = indicatorColor
+        )
+    }
+}
+
 /**
  * Shared error/retry recovery block reusable inside any skeleton screen body.
  */
@@ -180,7 +199,9 @@ private fun HandoffErrorRecoveryBlock(
     state: AeroHandoffUiState,
     errorTag: String,
     retryTag: String,
-    actions: AeroHandoffActions
+    actions: AeroHandoffActions,
+    backLabel: String? = null,
+    backTag: String? = null
 ) {
     val palette = AeroTheme.colors
     val error = state.errorMessage
@@ -191,25 +212,47 @@ private fun HandoffErrorRecoveryBlock(
             onDismiss = actions.onDismissError,
             modifier = Modifier.testTag(errorTag)
         )
-        AeroSecondaryButton(
-            onClick = actions.onRetry,
-            modifier = Modifier.testTag(retryTag)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = state.retryLabel,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
-                color = palette.primaryText
-            )
+            if (backLabel != null && backTag != null) {
+                AeroSecondaryButton(
+                    onClick = actions.onBack,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag(backTag)
+                ) {
+                    Text(
+                        text = backLabel,
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                        color = palette.primaryText
+                    )
+                }
+            }
+            AeroSecondaryButton(
+                onClick = actions.onRetry,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag(retryTag)
+            ) {
+                Text(
+                    text = state.retryLabel,
+                    style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp),
+                    color = palette.primaryText
+                )
+            }
         }
     }
 }
 
 /**
- * Shared workspace skeleton scaffold anchoring floating bottom navigation and header chrome.
+ * Shared workspace skeleton scaffold anchoring floating bottom navigation and optional trip header chrome.
  */
 @Composable
 private fun WorkspaceSkeletonScaffold(
     screenTag: String,
+    showsTripHeaderChrome: Boolean,
     eyebrow: String,
     title: String?,
     statusLabel: String,
@@ -238,41 +281,42 @@ private fun WorkspaceSkeletonScaffold(
             )
         }
     ) {
-        AeroTripHeaderChrome(
-            eyebrow = eyebrow,
-            title = title,
-            statusLabel = statusLabel,
-            statusColor = statusColor,
-            backButtonLabel = backLabel,
-            backButtonTestTag = backTag,
-            onBackToTrips = actions.onBack,
-            onOpenShareSheet = null,
-            titleSkeletonContent = {
-                AeroSkeletonBox(
-                    brush = shimmerBrush,
-                    modifier = Modifier
-                        .fillMaxWidth(0.74f)
-                        .padding(top = 4.dp),
-                    height = 22.dp,
-                    cornerRadius = 8.dp
-                )
-            },
-            shareSkeletonContent = {
-                AeroSkeletonBox(
-                    brush = shimmerBrush,
-                    modifier = Modifier.width(86.dp),
-                    height = AeroTheme.spacing.minTouchTarget,
-                    cornerRadius = 16.dp
-                )
-            }
-        )
-
-        HandoffErrorRecoveryBlock(
-            state = state,
-            errorTag = errorTag,
-            retryTag = retryTag,
-            actions = actions
-        )
+        if (showsTripHeaderChrome) {
+            AeroTripHeaderChrome(
+                eyebrow = eyebrow,
+                title = title,
+                statusLabel = statusLabel,
+                statusColor = statusColor,
+                backButtonLabel = backLabel,
+                backButtonTestTag = backTag,
+                onBackToTrips = actions.onBack,
+                onOpenShareSheet = null,
+                titleSkeletonContent = {
+                    AeroSkeletonBox(
+                        brush = shimmerBrush,
+                        modifier = Modifier
+                            .fillMaxWidth(0.74f)
+                            .padding(top = 4.dp),
+                        height = 22.dp,
+                        cornerRadius = 8.dp
+                    )
+                },
+                shareSkeletonContent = {
+                    AeroSkeletonBox(
+                        brush = shimmerBrush,
+                        modifier = Modifier.width(86.dp),
+                        height = AeroTheme.spacing.minTouchTarget,
+                        cornerRadius = 16.dp
+                    )
+                }
+            )
+            HandoffErrorRecoveryBlock(
+                state = state,
+                errorTag = errorTag,
+                retryTag = retryTag,
+                actions = actions
+            )
+        }
 
         bodyContent(shimmerBrush)
     }
@@ -302,16 +346,23 @@ private object AuthSessionHandoffStrategy : AeroHandoffStrategy {
 
 private data class TripTabSkeletonSpec(
     val containerTag: String,
+    val showsTripHeaderChrome: Boolean,
     val showsDaySwitcher: Boolean,
-    val content: @Composable (Brush) -> Unit
+    val content: @Composable (
+        brush: Brush,
+        tripSummary: TripSummary?,
+        state: AeroHandoffUiState,
+        actions: AeroHandoffActions
+    ) -> Unit
 )
 
 private object TripWorkspaceHandoffStrategy : AeroHandoffStrategy {
     private val tabSpecs: Map<AeroWorkspaceTab, TripTabSkeletonSpec> = mapOf(
         AeroWorkspaceTab.PLAN to TripTabSkeletonSpec(
             containerTag = "trip_detail_plan_skeleton",
+            showsTripHeaderChrome = true,
             showsDaySwitcher = true
-        ) { brush ->
+        ) { brush, _, _, _ ->
             val palette = AeroTheme.colors
             AeroPresenceBarSkeleton(brush = brush)
             AeroTimelineSpineItem(nodeColor = palette.accent, isLastItem = false) {
@@ -326,37 +377,114 @@ private object TripWorkspaceHandoffStrategy : AeroHandoffStrategy {
         },
         AeroWorkspaceTab.MAP to TripTabSkeletonSpec(
             containerTag = "trip_detail_map_skeleton",
+            showsTripHeaderChrome = false,
             showsDaySwitcher = false
-        ) { brush ->
+        ) { brush, _, state, actions ->
             val palette = AeroTheme.colors
+            val hasError = !state.isLoading && state.errorMessage != null
+            CenteredSkeletonStatusPill(
+                label = if (hasError) "LOAD FAILED" else "LOADING MAP...",
+                indicatorColor = if (hasError) palette.error else palette.accent
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AeroStatusPill(label = "LOADING MAP ATLAS...", indicatorColor = palette.accent)
-                AeroSkeletonBox(brush = brush, modifier = Modifier.width(88.dp), height = 12.dp, cornerRadius = 6.dp)
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(88.dp), height = 11.dp, cornerRadius = 6.dp)
             }
+            HandoffErrorRecoveryBlock(
+                state = state,
+                errorTag = "trip_detail_loading_error_banner",
+                retryTag = "trip_detail_retry_button",
+                actions = actions,
+                backLabel = "← Trips",
+                backTag = "trip_detail_loading_back_button"
+            )
             AeroMapAtlasSkeletonCard(brush = brush)
-            AeroRowSkeletonCard(brush = brush)
-            AeroRowSkeletonCard(brush = brush)
+            AeroSelectedStopPreviewSkeletonCard(brush = brush)
         },
         AeroWorkspaceTab.LIVE to TripTabSkeletonSpec(
             containerTag = "trip_detail_live_skeleton",
+            showsTripHeaderChrome = false,
             showsDaySwitcher = false
-        ) { brush ->
+        ) { brush, summary, state, actions ->
             val palette = AeroTheme.colors
-            AeroStatusPill(label = "LIVE COCKPIT • SYNCING", indicatorColor = palette.success)
+            val hasError = !state.isLoading && state.errorMessage != null
+            CenteredSkeletonStatusPill(
+                label = if (hasError) "LOAD FAILED" else "LIVE COCKPIT • SYNCING",
+                indicatorColor = if (hasError) palette.error else palette.success
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text("● LIVE COCKPIT", style = AeroTextStyles.telemetryMono, color = palette.success)
+                    if (summary != null) {
+                        Text(
+                            text = summary.title,
+                            style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp),
+                            color = palette.primaryText,
+                            maxLines = 1
+                        )
+                    } else {
+                        AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(0.70f), height = 22.dp, cornerRadius = 8.dp)
+                    }
+                }
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(78.dp), height = 26.dp, cornerRadius = 13.dp)
+            }
+            HandoffErrorRecoveryBlock(
+                state = state,
+                errorTag = "trip_detail_loading_error_banner",
+                retryTag = "trip_detail_retry_button",
+                actions = actions,
+                backLabel = "← Trips",
+                backTag = "trip_detail_loading_back_button"
+            )
             AeroHeroSkeletonCard(brush = brush, includeActionRow = true)
             AeroRowSkeletonCard(brush = brush)
         },
         AeroWorkspaceTab.VAULT to TripTabSkeletonSpec(
             containerTag = "trip_detail_vault_skeleton",
+            showsTripHeaderChrome = false,
             showsDaySwitcher = false
-        ) { brush ->
-            AeroSegmentedBarSkeleton(brush = brush)
-            AeroTicketSkeletonCard(brush = brush)
-            AeroRowSkeletonCard(brush = brush)
+        ) { brush, _, state, actions ->
+            val palette = AeroTheme.colors
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Text("TRIP VAULT", style = AeroTextStyles.telemetryMono, color = palette.accent)
+                    Text(
+                        text = "Passes, Group Polls & Import",
+                        style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp),
+                        color = palette.primaryText
+                    )
+                }
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(72.dp), height = 11.dp, cornerRadius = 6.dp)
+            }
+            HandoffErrorRecoveryBlock(
+                state = state,
+                errorTag = "trip_detail_loading_error_banner",
+                retryTag = "trip_detail_retry_button",
+                actions = actions,
+                backLabel = "← Trips",
+                backTag = "trip_detail_loading_back_button"
+            )
+            AeroSegmentedBarSkeleton(brush = brush, segmentCount = 3)
+            AeroRowSkeletonCard(brush = brush, showTrailingPill = true)
+            AeroRowSkeletonCard(brush = brush, showTrailingPill = true)
         }
     )
 
@@ -394,6 +522,7 @@ private object TripWorkspaceHandoffStrategy : AeroHandoffStrategy {
 
         WorkspaceSkeletonScaffold(
             screenTag = tripTarget.testTag,
+            showsTripHeaderChrome = spec.showsTripHeaderChrome,
             eyebrow = eyebrow,
             title = summary?.title,
             statusLabel = statusLabel,
@@ -418,7 +547,7 @@ private object TripWorkspaceHandoffStrategy : AeroHandoffStrategy {
                     .testTag(spec.containerTag),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                spec.content(brush)
+                spec.content(brush, summary, state, actions)
             }
         }
     }
@@ -448,15 +577,10 @@ private object TripsHomeHandoffStrategy : AeroHandoffStrategy {
                 )
             }
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center
-            ) {
-                AeroStatusPill(
-                    label = if (hasError) "SYNC ERROR" else tripsTarget.statusLabel,
-                    indicatorColor = if (hasError) palette.error else palette.accent
-                )
-            }
+            CenteredSkeletonStatusPill(
+                label = if (hasError) "SYNC ERROR" else tripsTarget.statusLabel,
+                indicatorColor = if (hasError) palette.error else palette.accent
+            )
             AeroWorkspaceTopHeaderSkeleton(
                 brush = shimmerBrush,
                 eyebrow = tripsTarget.eyebrow,
@@ -469,7 +593,21 @@ private object TripsHomeHandoffStrategy : AeroHandoffStrategy {
                 retryTag = "trips_loading_retry_button",
                 actions = actions
             )
-            AeroExpeditionHeroSkeletonCard(brush = shimmerBrush)
+            if (tripsTarget.showEmptyOnboardingCard) {
+                AeroEmptyOnboardingSkeletonCard(brush = shimmerBrush)
+                if (tripsTarget.secondaryRowCount > 0) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AeroSkeletonBox(brush = shimmerBrush, modifier = Modifier.width(172.dp), height = 14.dp)
+                        AeroSkeletonBox(brush = shimmerBrush, modifier = Modifier.width(78.dp), height = 11.dp, cornerRadius = 5.dp)
+                    }
+                }
+            } else {
+                AeroExpeditionHeroSkeletonCard(brush = shimmerBrush)
+            }
             repeat(tripsTarget.secondaryRowCount.coerceAtLeast(0)) {
                 AeroRowSkeletonCard(brush = shimmerBrush, showTrailingPill = true)
             }
@@ -481,15 +619,17 @@ private object TripsHomeHandoffStrategy : AeroHandoffStrategy {
 }
 
 /**
- * Shared standalone screen skeleton scaffold with back-to-home header chrome and error recovery.
+ * Shared standalone sub-page skeleton scaffold matching `ProfileScreen` & `ByoAiWizardScreen`
+ * (`AeroStatusPill` + `AeroNavigationHeader` + error recovery + optional bottom button).
  */
 @Composable
-private fun HeaderBackSkeletonScaffold(
+private fun NavigationBackSkeletonScaffold(
     screenTag: String,
     eyebrow: String,
     title: String,
     loadingStatusLabel: String,
     errorStatusLabel: String,
+    pillStatusLabel: String,
     backLabel: String,
     backTag: String,
     errorTag: String,
@@ -498,20 +638,29 @@ private fun HeaderBackSkeletonScaffold(
     shimmerBrush: Brush,
     actions: AeroHandoffActions,
     modifier: Modifier = Modifier,
+    bottomBar: (@Composable ColumnScope.(Brush) -> Unit)? = null,
     bodyContent: @Composable ColumnScope.(Brush) -> Unit
 ) {
     val palette = AeroTheme.colors
     val hasError = !state.isLoading && state.errorMessage != null
-    AeroScreenShell(modifier = modifier.testTag(screenTag)) {
-        AeroTripHeaderChrome(
+    val statusColor = if (hasError) palette.error else palette.accent
+
+    AeroScreenShell(
+        modifier = modifier.testTag(screenTag),
+        bottomBar = bottomBar?.let { footer -> { footer(shimmerBrush) } }
+    ) {
+        CenteredSkeletonStatusPill(
+            label = if (hasError) errorStatusLabel else pillStatusLabel,
+            indicatorColor = statusColor
+        )
+        AeroNavigationHeaderSkeleton(
+            backLabel = backLabel,
             eyebrow = eyebrow,
             title = title,
             statusLabel = if (hasError) errorStatusLabel else loadingStatusLabel,
-            statusColor = if (hasError) palette.error else palette.accent,
-            backButtonLabel = backLabel,
-            backButtonTestTag = backTag,
-            onBackToTrips = actions.onBack,
-            onOpenShareSheet = null
+            statusColor = statusColor,
+            onBackClick = actions.onBack,
+            backTestTag = backTag
         )
         HandoffErrorRecoveryBlock(
             state = state,
@@ -534,12 +683,13 @@ private object ProfileSettingsHandoffStrategy : AeroHandoffStrategy {
         actions: AeroHandoffActions,
         modifier: Modifier
     ) {
-        HeaderBackSkeletonScaffold(
+        NavigationBackSkeletonScaffold(
             screenTag = target.testTag,
             eyebrow = "TRAVELER PASSPORT",
             title = "Profile & Settings",
-            loadingStatusLabel = "SYNCING PROFILE...",
+            loadingStatusLabel = "SYNCING...",
             errorStatusLabel = "SYNC ERROR",
+            pillStatusLabel = "SYNCING PROFILE...",
             backLabel = "← Trips",
             backTag = "profile_loading_back_button",
             errorTag = "profile_loading_error_banner",
@@ -547,11 +697,26 @@ private object ProfileSettingsHandoffStrategy : AeroHandoffStrategy {
             state = state,
             shimmerBrush = shimmerBrush,
             actions = actions,
-            modifier = modifier
+            modifier = modifier,
+            bottomBar = { brush ->
+                AeroSkeletonBox(
+                    brush = brush,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("profile_signout_skeleton"),
+                    height = AeroTheme.spacing.primaryButtonHeight,
+                    cornerRadius = 16.dp
+                )
+            }
         ) { brush ->
-            AeroHeroSkeletonCard(brush = brush)
-            AeroRowSkeletonCard(brush = brush)
-            AeroRowSkeletonCard(brush = brush)
+            AeroPassportHeroSkeletonCard(brush = brush)
+            AeroSettingSectionSkeletonCard(brush = brush, rowCount = 2)
+            AeroSettingSectionSkeletonCard(
+                brush = brush,
+                rowCount = 2,
+                includeFooterSegmented = true,
+                includeDualPills = true
+            )
         }
     }
 }
@@ -567,12 +732,13 @@ private object ByoAiWizardHandoffStrategy : AeroHandoffStrategy {
         actions: AeroHandoffActions,
         modifier: Modifier
     ) {
-        HeaderBackSkeletonScaffold(
+        NavigationBackSkeletonScaffold(
             screenTag = target.testTag,
-            eyebrow = "BYO-AI IMPORTER",
-            title = "Building itinerary...",
-            loadingStatusLabel = "PARSING DRAFT...",
+            eyebrow = "BYO-AI • $0 API COST",
+            title = "Claude / ChatGPT Sync",
+            loadingStatusLabel = "STEP 1/3",
             errorStatusLabel = "IMPORT FAILED",
+            pillStatusLabel = "PREPARING IMPORTER...",
             backLabel = "← Back",
             backTag = "byo_ai_loading_back_button",
             errorTag = "byo_ai_loading_error_banner",
@@ -583,8 +749,13 @@ private object ByoAiWizardHandoffStrategy : AeroHandoffStrategy {
             modifier = modifier
         ) { brush ->
             AeroSegmentedBarSkeleton(brush = brush, segmentCount = 3)
-            AeroTicketSkeletonCard(brush = brush)
-            AeroRowSkeletonCard(brush = brush)
+            AeroByoFormWizardSkeletonCard(brush = brush)
+            AeroSkeletonBox(
+                brush = brush,
+                modifier = Modifier.fillMaxWidth(),
+                height = AeroTheme.spacing.primaryButtonHeight,
+                cornerRadius = 16.dp
+            )
         }
     }
 }
