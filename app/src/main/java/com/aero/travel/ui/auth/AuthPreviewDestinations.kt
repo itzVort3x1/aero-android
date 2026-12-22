@@ -16,6 +16,9 @@ import com.aero.travel.domain.trips.OnlineViewer
 import com.aero.travel.ui.components.AeroHandoffActions
 import com.aero.travel.ui.components.AeroHandoffRegistry
 import com.aero.travel.ui.components.AeroHandoffTarget
+import com.aero.travel.ui.components.AeroHandoffUiState
+import com.aero.travel.ui.components.DefaultAeroRouteHandoffResolver
+import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.components.AeroSkeletonHandoffHost
 import com.aero.travel.ui.components.DefaultAeroHandoffRegistry
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
@@ -30,11 +33,15 @@ import kotlinx.coroutines.runBlocking
 fun SkeletonHandoffScreen(
     onToggleTheme: () -> Unit,
     modifier: Modifier = Modifier,
+    target: AeroHandoffTarget = DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.AuthHandoff, null),
+    state: AeroHandoffUiState = AeroHandoffUiState(),
+    actions: AeroHandoffActions = AeroHandoffActions(onToggleTheme = onToggleTheme),
     registry: AeroHandoffRegistry = DefaultAeroHandoffRegistry
 ) {
     AeroSkeletonHandoffHost(
-        target = AeroHandoffTarget.AuthSession,
-        actions = AeroHandoffActions(onToggleTheme = onToggleTheme),
+        target = target,
+        state = state,
+        actions = actions,
         registry = registry,
         modifier = modifier
     )

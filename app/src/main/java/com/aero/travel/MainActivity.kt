@@ -180,6 +180,7 @@ fun AeroAppRoot(
             )
 
             AeroRoute.AuthHandoff -> SkeletonHandoffScreen(
+                target = com.aero.travel.ui.components.DefaultAeroRouteHandoffResolver.resolveTarget(route, null),
                 onToggleTheme = { authViewModel.onToggleTheme(isDark) }
             )
 

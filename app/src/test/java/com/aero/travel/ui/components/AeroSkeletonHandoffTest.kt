@@ -9,12 +9,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.aero.travel.domain.auth.AeroUser
+import com.aero.travel.domain.auth.AuthProvider
+import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.trips.TripSummary
+import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTheme
 import com.aero.travel.ui.theme.AeroThemeMode
@@ -41,24 +46,47 @@ class AeroSkeletonHandoffTest {
             }
         }
 
-        // TripsHome -> Voyager Deck skeleton
+        // TripsHome -> Voyager Deck skeleton matching TripsDeckScreen
         composeRule.onNodeWithTag("trips_loading_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("expedition_hero_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_bottom_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("VOYAGER DECK").assertIsDisplayed()
         composeRule.onNodeWithText("Your Expeditions").assertIsDisplayed()
+        composeRule.onNodeWithText("SYNCING TRIPS...").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("EXCHANGING TOKEN")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("AERO Backend Handshake")).fetchSemanticsNodes().size)
 
-        // ProfileSettings -> Traveler Passport skeleton
+        // ProfileSettings -> Traveler Passport + Settings + Sign Out slot skeleton
         target = AeroHandoffTarget.ProfileSettings
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("profile_loading_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("passport_hero_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_loading_back_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_signout_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithText("TRAVELER PASSPORT").assertIsDisplayed()
         composeRule.onNodeWithText("Profile & Settings").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
 
-        // ByoAiWizard -> BYO-AI Importer skeleton
+        // ByoAiWizard -> BYO-AI Sync header + segmented bar + form wizard skeleton
         target = AeroHandoffTarget.ByoAiWizard
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("byo_ai_loading_screen").assertIsDisplayed()
-        composeRule.onNodeWithText("Building itinerary...").assertIsDisplayed()
+        composeRule.onNodeWithTag("byo_form_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("byo_ai_loading_back_button").assertIsDisplayed()
+        composeRule.onNodeWithText("BYO-AI • $0 API COST").assertIsDisplayed()
+        composeRule.onNodeWithText("Claude / ChatGPT Sync").assertIsDisplayed()
+        composeRule.onNodeWithText("STEP 1/3").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
+
+        // EmptyTrips (isFirstRun = true) -> Dashed onboarding card + Sample Routes skeleton
+        target = AeroHandoffTarget.TripsHome(isFirstRun = true)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("trips_loading_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("empty_onboarding_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithText("PASSPORT READY").assertIsDisplayed()
+        composeRule.onNodeWithText("Ready for takeoff?").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodes(hasTestTag("expedition_hero_skeleton")).fetchSemanticsNodes().size)
 
         // TripWorkspace -> Specific Trip Plan skeleton
         target = AeroHandoffTarget.TripWorkspace(
@@ -77,11 +105,85 @@ class AeroSkeletonHandoffTest {
         composeRule.onNodeWithText("Kyoto Escape").assertIsDisplayed()
         assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
 
-        // AuthSession -> Google OAuth handoff remains scoped to AuthSession only
+        // AuthSession -> Also renders Trips-matched Voyager Deck layout, never legacy OAuth handshake copy
         target = AeroHandoffTarget.AuthSession
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("skeleton_handoff_screen").assertIsDisplayed()
-        composeRule.onNodeWithText("Verifying Google session...").assertIsDisplayed()
+        composeRule.onNodeWithTag("expedition_hero_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_bottom_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("VOYAGER DECK").assertIsDisplayed()
+        composeRule.onNodeWithText("Your Expeditions").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("EXCHANGING TOKEN")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("AERO Backend Handshake")).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun tripsHome_supportsConfigurableHeaderAndCardCountOptions() {
+        composeRule.setContent {
+            AeroTheme(themeMode = AeroThemeMode.LIGHT) {
+                AeroSkeletonHandoffHost(
+                    target = AeroHandoffTarget.TripsHome(
+                        eyebrow = "PASSPORT READY",
+                        title = "Preparing Expeditions",
+                        statusLabel = "RESTORING DECK...",
+                        showHeaderActionSkeleton = false,
+                        secondaryRowCount = 0,
+                        showActionButtons = false
+                    )
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("trips_loading_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("expedition_hero_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithText("PASSPORT READY").assertIsDisplayed()
+        composeRule.onNodeWithText("Preparing Expeditions").assertIsDisplayed()
+        composeRule.onNodeWithText("RESTORING DECK...").assertIsDisplayed()
+    }
+
+    @Test
+    fun defaultRouteResolver_mapsAuthHandoffToTripsHomeAndPreservesOtherDestinations() {
+        val sampleSession = AuthSession(
+            user = AeroUser(id = "u1", displayName = "Traveler", email = "traveler@aero.app"),
+            provider = AuthProvider.GOOGLE,
+            accessToken = "token"
+        )
+        val summary = TripSummary(
+            id = "trip-1",
+            title = "Kyoto Escape",
+            destination = "Kyoto, Japan",
+            startDate = "2026-10-12",
+            endDate = "2026-10-15"
+        )
+
+        assertEquals(
+            AeroHandoffTarget.TripsHome(isFirstRun = false),
+            DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.AuthHandoff, null)
+        )
+        assertEquals(
+            AeroHandoffTarget.TripsHome(isFirstRun = true),
+            DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.EmptyTrips(sampleSession), null)
+        )
+        assertEquals(
+            AeroHandoffTarget.TripsHome(isFirstRun = false),
+            DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.TripsDeck(sampleSession), summary)
+        )
+        assertEquals(
+            AeroHandoffTarget.ProfileSettings,
+            DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.Profile(sampleSession), summary)
+        )
+        assertEquals(
+            AeroHandoffTarget.ByoAiWizard,
+            DefaultAeroRouteHandoffResolver.resolveTarget(AeroRoute.AddTripByoAi(sampleSession), summary)
+        )
+        assertEquals(
+            AeroHandoffTarget.TripWorkspace(tripSummary = summary, workspaceTab = AeroWorkspaceTab.MAP),
+            DefaultAeroRouteHandoffResolver.resolveTarget(
+                AeroRoute.TripDetail(sampleSession, "trip-1", AeroWorkspaceTab.MAP),
+                summary
+            )
+        )
     }
 
     @Test
