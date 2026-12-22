@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -30,8 +32,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.aero.travel.ui.theme.AeroTextStyles
 import com.aero.travel.ui.theme.AeroTheme
 
 /**
@@ -81,6 +87,196 @@ fun AeroSkeletonBox(
     )
 }
 
+@Composable
+private fun AeroRouteEndpointSkeleton(
+    brush: Brush,
+    alignment: Alignment.Horizontal,
+    subtitleWidth: Dp
+) {
+    Column(horizontalAlignment = alignment, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AeroSkeletonBox(brush = brush, modifier = Modifier.size(width = 58.dp, height = 26.dp))
+        AeroSkeletonBox(brush = brush, modifier = Modifier.size(width = subtitleWidth, height = 12.dp), cornerRadius = 6.dp)
+    }
+}
+
+/**
+ * Header placeholder matching [AeroWorkspaceTopHeader] with eyebrow/title and optional CTA + avatar shimmers.
+ */
+@Composable
+fun AeroWorkspaceTopHeaderSkeleton(
+    brush: Brush,
+    modifier: Modifier = Modifier,
+    eyebrow: String? = null,
+    title: String? = null,
+    showActionButtonSkeleton: Boolean = true
+) {
+    val palette = AeroTheme.colors
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (eyebrow != null) {
+                Text(
+                    text = eyebrow,
+                    style = AeroTextStyles.telemetryMono,
+                    color = palette.accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(108.dp), height = 11.dp, cornerRadius = 5.dp)
+            }
+            if (title != null) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Black
+                    ),
+                    color = palette.primaryText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            } else {
+                AeroSkeletonBox(
+                    brush = brush,
+                    modifier = Modifier
+                        .fillMaxWidth(0.68f)
+                        .padding(top = 2.dp),
+                    height = 22.dp,
+                    cornerRadius = 8.dp
+                )
+            }
+        }
+        if (showActionButtonSkeleton) {
+            AeroSkeletonBox(
+                brush = brush,
+                modifier = Modifier
+                    .width(92.dp)
+                    .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget),
+                height = AeroTheme.spacing.minTouchTarget,
+                cornerRadius = 16.dp
+            )
+        }
+        Box(
+            modifier = Modifier.size(AeroTheme.spacing.minTouchTarget),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(brush)
+            )
+        }
+    }
+}
+
+/**
+ * Boarding-pass expedition hero skeleton matching [AeroExpeditionHeroCard] layout and proportions.
+ */
+@Composable
+fun AeroExpeditionHeroSkeletonCard(
+    brush: Brush,
+    modifier: Modifier = Modifier
+) {
+    val palette = AeroTheme.colors
+    AeroGlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("expedition_hero_skeleton"),
+        shape = AeroTheme.shapes.hero
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(96.dp), height = 22.dp, cornerRadius = 11.dp)
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(108.dp), height = 22.dp, cornerRadius = 11.dp)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    AeroRouteEndpointSkeleton(brush = brush, alignment = Alignment.Start, subtitleWidth = 76.dp)
+                }
+                Column(
+                    modifier = Modifier.weight(1.2f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    AeroSkeletonBox(brush = brush, modifier = Modifier.width(52.dp), height = 10.dp, cornerRadius = 5.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AeroSkeletonBox(brush = brush, modifier = Modifier.weight(1f), height = 2.dp, cornerRadius = 1.dp)
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(brush)
+                        )
+                        AeroSkeletonBox(brush = brush, modifier = Modifier.weight(1f), height = 2.dp, cornerRadius = 1.dp)
+                    }
+                    AeroSkeletonBox(brush = brush, modifier = Modifier.width(84.dp), height = 10.dp, cornerRadius = 5.dp)
+                }
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    AeroRouteEndpointSkeleton(brush = brush, alignment = Alignment.End, subtitleWidth = 76.dp)
+                }
+            }
+            HorizontalDivider(color = palette.border)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(0.54f), height = 15.dp)
+                AeroSkeletonBox(brush = brush, modifier = Modifier.width(82.dp), height = 12.dp, cornerRadius = 6.dp)
+            }
+        }
+    }
+}
+
+/**
+ * Dual horizontal action button skeleton matching footer action pairs (`+ New Trip` / `Sync Trips`).
+ */
+@Composable
+fun AeroDualActionRowSkeleton(
+    brush: Brush,
+    modifier: Modifier = Modifier,
+    buttonHeight: Dp = 48.dp,
+    cornerRadius: Dp = 16.dp
+) {
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        repeat(2) {
+            AeroSkeletonBox(
+                brush = brush,
+                modifier = Modifier.weight(1f),
+                height = buttonHeight,
+                cornerRadius = cornerRadius
+            )
+        }
+    }
+}
+
 /**
  * Content-matched ticket skeleton preserving boarding-pass geometry to eliminate layout jump.
  */
@@ -112,15 +308,9 @@ fun AeroTicketSkeletonCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AeroSkeletonBox(brush = brush, modifier = Modifier.size(width = 58.dp, height = 26.dp))
-                    AeroSkeletonBox(brush = brush, modifier = Modifier.size(width = 82.dp, height = 12.dp), cornerRadius = 6.dp)
-                }
+                AeroRouteEndpointSkeleton(brush = brush, alignment = Alignment.Start, subtitleWidth = 82.dp)
                 AeroSkeletonBox(brush = brush, modifier = Modifier.size(width = 84.dp, height = 12.dp), cornerRadius = 6.dp)
-                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AeroSkeletonBox(brush = brush, modifier = Modifier.size(width = 58.dp, height = 26.dp))
-                    AeroSkeletonBox(brush = brush, modifier = Modifier.size(width = 82.dp, height = 12.dp), cornerRadius = 6.dp)
-                }
+                AeroRouteEndpointSkeleton(brush = brush, alignment = Alignment.End, subtitleWidth = 82.dp)
             }
             HorizontalDivider(color = palette.border)
             Row(
@@ -140,24 +330,25 @@ fun AeroTicketSkeletonCard(
 @Composable
 fun AeroRowSkeletonCard(
     brush: Brush,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showTrailingPill: Boolean = false
 ) {
     AeroGlassCard(
         modifier = modifier.fillMaxWidth(),
-        shape = AeroTheme.shapes.cardLarge
+        shape = if (showTrailingPill) AeroTheme.shapes.hero else AeroTheme.shapes.cardLarge
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(if (showTrailingPill) 14.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             AeroSkeletonBox(
                 brush = brush,
-                modifier = Modifier.size(44.dp),
-                height = 44.dp,
-                cornerRadius = 14.dp
+                modifier = Modifier.size(if (showTrailingPill) 46.dp else 44.dp),
+                height = if (showTrailingPill) 46.dp else 44.dp,
+                cornerRadius = if (showTrailingPill) 15.dp else 14.dp
             )
             Column(
                 modifier = Modifier.weight(1f),
@@ -165,6 +356,14 @@ fun AeroRowSkeletonCard(
             ) {
                 AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(0.58f), height = 14.dp)
                 AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(0.85f), height = 12.dp)
+            }
+            if (showTrailingPill) {
+                AeroSkeletonBox(
+                    brush = brush,
+                    modifier = Modifier.width(56.dp),
+                    height = 32.dp,
+                    cornerRadius = 12.dp
+                )
             }
         }
     }
@@ -446,19 +645,7 @@ fun AeroHeroSkeletonCard(
             AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(0.70f), height = 20.dp)
             AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(0.88f), height = 13.dp)
             if (includeActionRow) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    repeat(2) {
-                        AeroSkeletonBox(
-                            brush = brush,
-                            modifier = Modifier.weight(1f),
-                            height = 46.dp,
-                            cornerRadius = 14.dp
-                        )
-                    }
-                }
+                AeroDualActionRowSkeleton(brush = brush, buttonHeight = 46.dp, cornerRadius = 14.dp)
             }
         }
     }

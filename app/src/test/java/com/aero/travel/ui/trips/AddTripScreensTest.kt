@@ -577,8 +577,7 @@ class AddTripScreensTest {
         }
     }
 
-    @Test
-    fun tripsToSpecificTrip_rendersPlanSkeletonMatchingTripSummaryWithoutAuthHandoffThenHydrates() {
+    private fun createGoogleLoginHarness(tripRepository: TripRepository): Pair<AuthViewModel, TripsViewModel> {
         val futureExp = (System.currentTimeMillis() / 1000L) + 3600L
         val encoder = Base64.getUrlEncoder().withoutPadding()
         val jwt = encoder.encodeToString("""{"alg":"HS256"}""".toByteArray()) + "." +
@@ -588,15 +587,6 @@ class AddTripScreensTest {
                 """{"accessToken":"$jwt","userId":"u-1","email":"sarah.lin@gmail.com","displayName":"Sarah Lin"}"""
             )
         )
-
-        val seedRepo = InMemoryTripRepository()
-        val seededTrip = runBlocking {
-            seedRepo.importDraft(SampleRouteCatalog.buildKyotoSampleDraft()).getOrThrow()
-        }
-        val detailGate = CompletableDeferred<Result<TripDetail>>()
-        val delayedRepo = object : TripRepository by seedRepo {
-            override suspend fun getTripDetail(tripId: String): Result<TripDetail> = detailGate.await()
-        }
 
         val client = AeroNetworkFactory.createOkHttpClient(appVersion = "1.0-test", tokenProvider = { null })
         val retrofit = AeroNetworkFactory.createRetrofit(server.url("/").toString(), client)
@@ -613,9 +603,71 @@ class AddTripScreensTest {
                 override suspend fun requestGoogleIdToken(activityContext: android.content.Context) =
                     GoogleCredentialResult.Success("google-token-xyz")
             },
-            tripRepository = delayedRepo
+            tripRepository = tripRepository
         )
-        val tripsViewModel = TripsViewModel(delayedRepo)
+        return authViewModel to TripsViewModel(tripRepository)
+    }
+
+    @Test
+    fun loginToTrips_rendersTripsMatchedSkeletonDuringGoogleHandoffThenHydratesDeck() {
+        val seedRepo = InMemoryTripRepository()
+        val seededTrip = runBlocking {
+            seedRepo.importDraft(SampleRouteCatalog.buildKyotoSampleDraft()).getOrThrow()
+        }
+        val seededSummaries = runBlocking {
+            seedRepo.refreshTrips().getOrThrow()
+        }
+        val tripsGate = CompletableDeferred<Result<List<TripSummary>>>()
+        val delayedRepo = object : TripRepository by seedRepo {
+            override suspend fun loadCachedTrips(): List<TripSummary> = emptyList()
+            override suspend fun refreshTrips(): Result<List<TripSummary>> = tripsGate.await()
+        }
+        val (authViewModel, tripsViewModel) = createGoogleLoginHarness(delayedRepo)
+
+        composeRule.setContent {
+            AeroTheme(themeMode = AeroThemeMode.DARK) {
+                AeroAppRoot(
+                    authViewModel = authViewModel,
+                    tripsViewModel = tripsViewModel,
+                    isDark = true
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("google_login_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodes(hasTestTag("trips_loading_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // First-time Google sign-in renders the Trips-matched Voyager Deck skeleton cleanly
+        composeRule.onNodeWithTag("expedition_hero_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("workspace_bottom_bar").assertIsDisplayed()
+        composeRule.onNodeWithText("VOYAGER DECK").assertIsDisplayed()
+        composeRule.onNodeWithText("Your Expeditions").assertIsDisplayed()
+        composeRule.onNodeWithText("SYNCING TRIPS...").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodes(hasTestTag("skeleton_handoff_screen")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("EXCHANGING TOKEN")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("AERO Backend Handshake")).fetchSemanticsNodes().size)
+
+        tripsGate.complete(Result.success(seededSummaries))
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodes(hasTestTag("trips_deck_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText(seededTrip.title).assertIsDisplayed()
+    }
+
+    @Test
+    fun tripsToSpecificTrip_rendersPlanSkeletonMatchingTripSummaryWithoutAuthHandoffThenHydrates() {
+        val seedRepo = InMemoryTripRepository()
+        val seededTrip = runBlocking {
+            seedRepo.importDraft(SampleRouteCatalog.buildKyotoSampleDraft()).getOrThrow()
+        }
+        val detailGate = CompletableDeferred<Result<TripDetail>>()
+        val delayedRepo = object : TripRepository by seedRepo {
+            override suspend fun getTripDetail(tripId: String): Result<TripDetail> = detailGate.await()
+        }
+        val (authViewModel, tripsViewModel) = createGoogleLoginHarness(delayedRepo)
 
         composeRule.setContent {
             val state = authViewModel.uiState.collectAsStateWithLifecycle().value

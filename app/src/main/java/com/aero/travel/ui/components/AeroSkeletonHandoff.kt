@@ -17,8 +17,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.aero.travel.BuildConfig
 import com.aero.travel.domain.trips.TripSummary
+import com.aero.travel.ui.navigation.AeroRoute
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTheme
 import java.util.Locale
@@ -40,9 +40,16 @@ sealed interface AeroHandoffTarget {
         override val testTag: String = "trip_detail_loading_screen"
     }
 
-    data class TripsHome(val isFirstRun: Boolean = false) : AeroHandoffTarget {
+    data class TripsHome(
+        val isFirstRun: Boolean = false,
+        val eyebrow: String = if (isFirstRun) "PASSPORT READY" else "VOYAGER DECK",
+        val title: String? = "Your Expeditions",
+        val statusLabel: String = "SYNCING TRIPS...",
+        val showHeaderActionSkeleton: Boolean = true,
+        val secondaryRowCount: Int = if (isFirstRun) 1 else 2,
+        val showActionButtons: Boolean = true,
         override val testTag: String = "trips_loading_screen"
-    }
+    ) : AeroHandoffTarget
 
     data object ProfileSettings : AeroHandoffTarget {
         override val testTag: String = "profile_loading_screen"
@@ -116,6 +123,33 @@ val DefaultAeroHandoffRegistry = AeroHandoffRegistry(
         ByoAiWizardHandoffStrategy
     )
 )
+
+/**
+ * Maps app navigation [AeroRoute] transitions to their destination-matched [AeroHandoffTarget].
+ * Wrap or replace [DefaultAeroRouteHandoffResolver] when introducing new flows or alternate post-login homes.
+ */
+fun interface AeroRouteHandoffResolver {
+    fun resolveTarget(route: AeroRoute, selectedTripSummary: TripSummary?): AeroHandoffTarget
+}
+
+object DefaultAeroRouteHandoffResolver : AeroRouteHandoffResolver {
+    override fun resolveTarget(route: AeroRoute, selectedTripSummary: TripSummary?): AeroHandoffTarget =
+        when (route) {
+            AeroRoute.Login,
+            AeroRoute.AuthHandoff,
+            is AeroRoute.EmptyTrips,
+            is AeroRoute.TripsDeck -> AeroHandoffTarget.TripsHome()
+            is AeroRoute.AddTripByoAi -> AeroHandoffTarget.ByoAiWizard
+            is AeroRoute.TripDetail -> AeroHandoffTarget.TripWorkspace(
+                tripSummary = selectedTripSummary,
+                workspaceTab = route.workspaceTab
+            )
+            is AeroRoute.Profile -> AeroHandoffTarget.ProfileSettings
+            is AeroRoute.KyotoDemoPreview -> AeroHandoffTarget.TripWorkspace(
+                tripSummary = selectedTripSummary
+            )
+        }
+}
 
 /**
  * Unified host displaying the destination-matched skeleton handoff resolved via [registry].
@@ -255,44 +289,14 @@ private object AuthSessionHandoffStrategy : AeroHandoffStrategy {
         actions: AeroHandoffActions,
         modifier: Modifier
     ) {
-        val palette = AeroTheme.colors
-        val host = BuildConfig.AERO_API_BASE_URL.removePrefix("https://").removePrefix("http://").trimEnd('/')
-
-        AeroScreenShell(modifier = modifier.testTag(target.testTag)) {
-            AeroStatusTopBar(
-                statusLabel = "EXCHANGING TOKEN",
-                statusColor = palette.accent,
-                onToggleTheme = actions.onToggleTheme
-            )
-
-            AeroSectionHeader(
-                eyebrow = "CONNECTING TO $host",
-                title = "Verifying Google session..."
-            )
-
-            AeroTicketSkeletonCard(brush = shimmerBrush)
-            AeroRowSkeletonCard(brush = shimmerBrush)
-
-            AeroGlassCard(shape = AeroTheme.shapes.card) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "AERO Backend Handshake",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.primaryText
-                    )
-                    Text(
-                        text = "Exchanging your Google ID token for a 7-day AERO JWT. Render cold-starts may take a few seconds on first request.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.mutedText
-                    )
-                }
-            }
-        }
+        // Post-auth handoff previews the destination Voyager Deck rather than generic OAuth handshake copy.
+        TripsHomeHandoffStrategy.Render(
+            target = AeroHandoffTarget.TripsHome(testTag = target.testTag),
+            state = state,
+            shimmerBrush = shimmerBrush,
+            actions = actions,
+            modifier = modifier
+        )
     }
 }
 
@@ -433,6 +437,7 @@ private object TripsHomeHandoffStrategy : AeroHandoffStrategy {
     ) {
         val tripsTarget = target as AeroHandoffTarget.TripsHome
         val palette = AeroTheme.colors
+        val hasError = !state.isLoading && state.errorMessage != null
 
         AeroPinnedWorkspaceShell(
             modifier = modifier.testTag(tripsTarget.testTag),
@@ -443,14 +448,20 @@ private object TripsHomeHandoffStrategy : AeroHandoffStrategy {
                 )
             }
         ) {
-            AeroStatusTopBar(
-                statusLabel = if (!state.isLoading && state.errorMessage != null) "SYNC ERROR" else "SYNCING TRIPS...",
-                statusColor = if (!state.isLoading && state.errorMessage != null) palette.error else palette.accent,
-                onToggleTheme = actions.onToggleTheme
-            )
-            AeroSectionHeader(
-                eyebrow = if (tripsTarget.isFirstRun) "PASSPORT READY" else "VOYAGER DECK",
-                title = if (tripsTarget.isFirstRun) "Preparing your passport..." else "Your Expeditions"
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.Center
+            ) {
+                AeroStatusPill(
+                    label = if (hasError) "SYNC ERROR" else tripsTarget.statusLabel,
+                    indicatorColor = if (hasError) palette.error else palette.accent
+                )
+            }
+            AeroWorkspaceTopHeaderSkeleton(
+                brush = shimmerBrush,
+                eyebrow = tripsTarget.eyebrow,
+                title = tripsTarget.title,
+                showActionButtonSkeleton = tripsTarget.showHeaderActionSkeleton
             )
             HandoffErrorRecoveryBlock(
                 state = state,
@@ -458,9 +469,13 @@ private object TripsHomeHandoffStrategy : AeroHandoffStrategy {
                 retryTag = "trips_loading_retry_button",
                 actions = actions
             )
-            AeroHeroSkeletonCard(brush = shimmerBrush, includeActionRow = tripsTarget.isFirstRun)
-            AeroRowSkeletonCard(brush = shimmerBrush)
-            AeroRowSkeletonCard(brush = shimmerBrush)
+            AeroExpeditionHeroSkeletonCard(brush = shimmerBrush)
+            repeat(tripsTarget.secondaryRowCount.coerceAtLeast(0)) {
+                AeroRowSkeletonCard(brush = shimmerBrush, showTrailingPill = true)
+            }
+            if (tripsTarget.showActionButtons) {
+                AeroDualActionRowSkeleton(brush = shimmerBrush)
+            }
         }
     }
 }
