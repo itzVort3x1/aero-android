@@ -11,8 +11,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -28,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -61,6 +60,7 @@ import com.aero.travel.domain.trips.AiDraftStop
 import com.aero.travel.domain.trips.AiDraftTrip
 import com.aero.travel.domain.trips.AiPromptBundle
 import com.aero.travel.domain.trips.BudgetTier
+import com.aero.travel.ui.components.AeroChipCategoryGroup
 import com.aero.travel.ui.components.AeroEditableStopRow
 import com.aero.travel.ui.components.AeroFeedbackBanner
 import com.aero.travel.ui.components.AeroGlassCard
@@ -78,6 +78,23 @@ enum class ByoAiStep(val stepNumber: Int, val tabLabel: String) {
     REDIRECT(1, "1. Redirect"),
     SHARE(2, "2. Share"),
     EDIT(3, "3. Edit")
+}
+
+enum class ByoPromptCategoryKey(
+    val title: String,
+    val hintLabel: String,
+    val testTag: String
+) {
+    INTERESTS_AND_VIBES(
+        title = "INTERESTS & VIBES",
+        hintLabel = "MULTI-SELECT",
+        testTag = "byo_category_vibes"
+    ),
+    BUDGET(
+        title = "BUDGET",
+        hintLabel = "SINGLE CHOICE",
+        testTag = "byo_category_budget"
+    )
 }
 
 object ByoAiCatalog {
@@ -215,7 +232,6 @@ fun ByoAiWizardScreen(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ByoStep1Redirect(
     destination: String,
@@ -286,27 +302,33 @@ private fun ByoStep1Redirect(
                 )
             }
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                ByoAiCatalog.vibeChips.forEach { vibe ->
-                    AeroSelectableChip(
-                        label = vibe,
-                        isSelected = vibe in selectedVibes,
-                        onClick = { onToggleVibe(vibe) },
-                        modifier = Modifier.testTag("byo_vibe_$vibe")
-                    )
-                }
-                BudgetTier.entries.forEach { tier ->
-                    AeroSelectableChip(
-                        label = tier.chipLabel,
-                        isSelected = tier == budgetTier,
-                        onClick = { onSelectBudget(tier) },
-                        modifier = Modifier.testTag("byo_budget_${tier.name}")
-                    )
-                }
-            }
+            AeroChipCategoryGroup(
+                title = ByoPromptCategoryKey.INTERESTS_AND_VIBES.title,
+                trailingHint = if (selectedVibes.isEmpty()) {
+                    ByoPromptCategoryKey.INTERESTS_AND_VIBES.hintLabel
+                } else {
+                    "${selectedVibes.size} SELECTED"
+                },
+                items = ByoAiCatalog.vibeChips,
+                labelFor = { it },
+                isSelected = { it in selectedVibes },
+                onItemClick = onToggleVibe,
+                itemTestTag = { "byo_vibe_$it" },
+                modifier = Modifier.testTag(ByoPromptCategoryKey.INTERESTS_AND_VIBES.testTag)
+            )
+
+            HorizontalDivider(color = palette.border)
+
+            AeroChipCategoryGroup(
+                title = ByoPromptCategoryKey.BUDGET.title,
+                trailingHint = ByoPromptCategoryKey.BUDGET.hintLabel,
+                items = BudgetTier.entries,
+                labelFor = { it.chipLabel },
+                isSelected = { it == budgetTier },
+                onItemClick = onSelectBudget,
+                itemTestTag = { "byo_budget_${it.name}" },
+                modifier = Modifier.testTag(ByoPromptCategoryKey.BUDGET.testTag)
+            )
 
             Surface(
                 shape = RoundedCornerShape(14.dp),

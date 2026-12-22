@@ -215,8 +215,36 @@ class AddTripScreensTest {
             }
         }
 
-        // Step 1
+        // Step 1: separated Interests & Vibes + Budget categories with >= 48dp touch targets
         composeRule.onNodeWithText("STEP 1/3").assertIsDisplayed()
+        composeRule.onNodeWithTag("byo_category_vibes").assertIsDisplayed()
+        composeRule.onNodeWithText("INTERESTS & VIBES").assertIsDisplayed()
+        composeRule.onNodeWithText("2 SELECTED").assertIsDisplayed()
+        composeRule.onNodeWithTag("byo_category_budget").assertIsDisplayed()
+        composeRule.onNodeWithText("BUDGET").assertIsDisplayed()
+        composeRule.onNodeWithText("SINGLE CHOICE").assertIsDisplayed()
+
+        listOf(
+            "byo_vibe_Food",
+            "byo_vibe_Temples",
+            "byo_vibe_Museums",
+            "byo_vibe_Nature",
+            "byo_vibe_Hidden Cafes",
+            "byo_budget_BUDGET",
+            "byo_budget_MODERATE",
+            "byo_budget_LUXURY"
+        ).forEach { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
+        }
+
+        // Toggle multi-select vibe chip and switch single-select budget category
+        composeRule.onNodeWithTag("byo_vibe_Museums").performScrollTo().performClick()
+        composeRule.onNodeWithTag("byo_budget_LUXURY").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("3 SELECTED").assertIsDisplayed()
+        assertEquals(true, "Museums" in tripsViewModel.uiState.value.byoSelectedVibes)
+        assertEquals("luxury", tripsViewModel.uiState.value.byoBudgetTier.promptValue)
+
         composeRule.onNodeWithTag("already_have_reply_button").performScrollTo().performClick()
 
         // Step 2: test prose-only recovery card, then load valid sample JSON

@@ -528,15 +528,47 @@ fun AeroSettingSectionSkeletonCard(
     }
 }
 
-/**
- * BYO-AI Step 1 form skeleton matching destination input, date pickers, vibe/budget chips, and schema note.
- */
 @OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AeroChipCategorySkeletonSection(
+    brush: Brush,
+    headerWidth: Dp,
+    chipWidths: List<Dp>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AeroSkeletonBox(brush = brush, modifier = Modifier.width(headerWidth), height = 11.dp, cornerRadius = 5.dp)
+            AeroSkeletonBox(brush = brush, modifier = Modifier.width(72.dp), height = 10.dp, cornerRadius = 5.dp)
+        }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            chipWidths.forEach { chipWidth ->
+                AeroSkeletonBox(
+                    brush = brush,
+                    modifier = Modifier.width(chipWidth),
+                    height = 48.dp,
+                    cornerRadius = 24.dp
+                )
+            }
+        }
+    }
+}
+
+/**
+ * BYO-AI Step 1 form skeleton matching destination input, date pickers, categorized vibe/budget chips, and schema note.
+ */
 @Composable
 fun AeroByoFormWizardSkeletonCard(
     brush: Brush,
     modifier: Modifier = Modifier
 ) {
+    val palette = AeroTheme.colors
     AeroGlassCard(
         modifier = modifier
             .fillMaxWidth()
@@ -551,19 +583,17 @@ fun AeroByoFormWizardSkeletonCard(
         ) {
             AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(), height = 54.dp, cornerRadius = 14.dp)
             AeroDualActionRowSkeleton(brush = brush, buttonHeight = 52.dp, cornerRadius = 14.dp)
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                listOf(68.dp, 84.dp, 92.dp, 76.dp, 106.dp, 94.dp).forEach { chipWidth ->
-                    AeroSkeletonBox(
-                        brush = brush,
-                        modifier = Modifier.width(chipWidth),
-                        height = 40.dp,
-                        cornerRadius = 14.dp
-                    )
-                }
-            }
+            AeroChipCategorySkeletonSection(
+                brush = brush,
+                headerWidth = 122.dp,
+                chipWidths = listOf(68.dp, 84.dp, 92.dp, 76.dp, 106.dp)
+            )
+            HorizontalDivider(color = palette.border)
+            AeroChipCategorySkeletonSection(
+                brush = brush,
+                headerWidth = 64.dp,
+                chipWidths = listOf(88.dp, 102.dp, 96.dp)
+            )
             AeroSkeletonBox(brush = brush, modifier = Modifier.fillMaxWidth(), height = 44.dp, cornerRadius = 14.dp)
         }
     }
