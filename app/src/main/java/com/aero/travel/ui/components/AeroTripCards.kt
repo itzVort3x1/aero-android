@@ -7,6 +7,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -520,6 +522,67 @@ fun AeroSelectableChip(
                 color = if (isSelected) palette.accent else palette.mutedText,
                 maxLines = 1
             )
+        }
+    }
+}
+
+/**
+ * Reusable labeled chip category container with eyebrow header, selection hint, and wrapped [AeroSelectableChip] flow.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun <T> AeroChipCategoryGroup(
+    title: String,
+    items: List<T>,
+    labelFor: (T) -> String,
+    isSelected: (T) -> Boolean,
+    onItemClick: (T) -> Unit,
+    modifier: Modifier = Modifier,
+    trailingHint: String? = null,
+    itemTestTag: (T) -> String = { "chip_${labelFor(it)}" },
+    accentColor: Color = AeroTheme.colors.accent
+) {
+    val palette = AeroTheme.colors
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                style = AeroTextStyles.telemetryMono,
+                color = accentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() }
+            )
+            if (trailingHint != null) {
+                Text(
+                    text = trailingHint,
+                    style = AeroTextStyles.telemetryMono.copy(fontSize = 10.sp),
+                    color = palette.mutedText,
+                    maxLines = 1
+                )
+            }
+        }
+
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items.forEach { item ->
+                AeroSelectableChip(
+                    label = labelFor(item),
+                    isSelected = isSelected(item),
+                    onClick = { onItemClick(item) },
+                    modifier = Modifier.testTag(itemTestTag(item))
+                )
+            }
         }
     }
 }
