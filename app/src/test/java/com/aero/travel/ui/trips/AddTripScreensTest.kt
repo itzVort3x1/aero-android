@@ -43,8 +43,12 @@ import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.InMemorySessionStore
 import com.aero.travel.domain.trips.InMemoryTripRepository
 import com.aero.travel.domain.trips.OnlineViewer
+import com.aero.travel.domain.trips.TripDetail
+import com.aero.travel.domain.trips.TripRepository
 import com.aero.travel.domain.trips.TripStopType
 import com.aero.travel.domain.trips.TripSummary
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import com.aero.travel.ui.auth.AuthViewModel
 import com.aero.travel.ui.navigation.AeroWorkspaceTab
 import com.aero.travel.ui.theme.AeroTheme
@@ -571,6 +575,136 @@ class AddTripScreensTest {
                 .assertIsDisplayed()
                 .assertHeightIsAtLeast(44.dp)
         }
+    }
+
+    @Test
+    fun tripsToSpecificTrip_rendersPlanSkeletonMatchingTripSummaryWithoutAuthHandoffThenHydrates() {
+        val futureExp = (System.currentTimeMillis() / 1000L) + 3600L
+        val encoder = Base64.getUrlEncoder().withoutPadding()
+        val jwt = encoder.encodeToString("""{"alg":"HS256"}""".toByteArray()) + "." +
+            encoder.encodeToString("""{"sub":"u1","exp":$futureExp}""".toByteArray()) + ".sig"
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"accessToken":"$jwt","userId":"u-1","email":"sarah.lin@gmail.com","displayName":"Sarah Lin"}"""
+            )
+        )
+
+        val seedRepo = InMemoryTripRepository()
+        val seededTrip = runBlocking {
+            seedRepo.importDraft(SampleRouteCatalog.buildKyotoSampleDraft()).getOrThrow()
+        }
+        val detailGate = CompletableDeferred<Result<TripDetail>>()
+        val delayedRepo = object : TripRepository by seedRepo {
+            override suspend fun getTripDetail(tripId: String): Result<TripDetail> = detailGate.await()
+        }
+
+        val client = AeroNetworkFactory.createOkHttpClient(appVersion = "1.0-test", tokenProvider = { null })
+        val retrofit = AeroNetworkFactory.createRetrofit(server.url("/").toString(), client)
+        val authApi = retrofit.create(AeroAuthApi::class.java)
+        val authRepo = RemoteAuthRepository(
+            strategies = listOf(RemoteGoogleAuthStrategy(authApi), GuestDemoAuthStrategy()),
+            sessionStore = InMemorySessionStore(),
+            authApi = authApi,
+            errorParser = ApiErrorParser()
+        )
+        val authViewModel = AuthViewModel(
+            authRepository = authRepo,
+            googleIdTokenClient = object : GoogleIdTokenClient {
+                override suspend fun requestGoogleIdToken(activityContext: android.content.Context) =
+                    GoogleCredentialResult.Success("google-token-xyz")
+            },
+            tripRepository = delayedRepo
+        )
+        val tripsViewModel = TripsViewModel(delayedRepo)
+
+        composeRule.setContent {
+            val state = authViewModel.uiState.collectAsStateWithLifecycle().value
+            AeroTheme(themeMode = AeroThemeMode.DARK) {
+                AeroAppRoot(
+                    authViewModel = authViewModel,
+                    tripsViewModel = tripsViewModel,
+                    isDark = true
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("google_login_button").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodes(hasTestTag("trips_deck_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeRule.onNodeWithTag("featured_trip_card").performScrollTo().performClick()
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodes(hasTestTag("trip_detail_loading_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+
+        // Renders content-matched Trip Plan skeleton with trip title, never Google Auth handoff
+        composeRule.onNodeWithTag("trip_detail_plan_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("presence_bar_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("day_switcher_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithText(seededTrip.title).assertIsDisplayed()
+        composeRule.onNodeWithText("LOADING PLAN...").assertIsDisplayed()
+        assertEquals(0, composeRule.onAllNodes(hasTestTag("skeleton_handoff_screen")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("Verifying Google session...")).fetchSemanticsNodes().size)
+        assertEquals(0, composeRule.onAllNodes(hasText("EXCHANGING TOKEN")).fetchSemanticsNodes().size)
+
+        // Hydrates cleanly into full TripDetailScreen once trip stops finish loading
+        detailGate.complete(Result.success(seededTrip))
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodes(hasTestTag("trip_detail_screen")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithText("Sagano Bamboo Sanctuary").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun tripDetailLoadingScreen_displaysTabMatchedSkeletonsAndRetryRecovery() {
+        val summary = TripSummary(
+            id = "trip-kyoto",
+            title = "Autumn in Kyoto",
+            destination = "Kyoto, Japan",
+            startDate = "2026-10-12",
+            endDate = "2026-10-16"
+        )
+        var tab by mutableStateOf(AeroWorkspaceTab.MAP)
+        var isLoading by mutableStateOf(true)
+        var error by mutableStateOf<String?>(null)
+        var retryCount = 0
+        var backTapped = false
+
+        composeRule.setContent {
+            AeroTheme(themeMode = AeroThemeMode.DARK) {
+                TripDetailLoadingScreen(
+                    tripSummary = summary,
+                    workspaceTab = tab,
+                    isLoading = isLoading,
+                    errorMessage = error,
+                    onBackToTrips = { backTapped = true },
+                    onRetry = { retryCount++ },
+                    onSelectWorkspaceTab = { tab = it }
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("trip_detail_map_skeleton").assertIsDisplayed()
+        composeRule.onNodeWithTag("map_atlas_skeleton").assertIsDisplayed()
+
+        tab = AeroWorkspaceTab.LIVE
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("trip_detail_live_skeleton").assertIsDisplayed()
+
+        tab = AeroWorkspaceTab.VAULT
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("trip_detail_vault_skeleton").assertIsDisplayed()
+
+        isLoading = false
+        error = "Network timeout fetching itinerary."
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("trip_detail_loading_error_banner").assertIsDisplayed()
+        composeRule.onNodeWithTag("trip_detail_retry_button").performScrollTo().performClick()
+        assertEquals(1, retryCount)
+
+        composeRule.onNodeWithTag("trip_detail_loading_back_button").performClick()
+        assertEquals(true, backTapped)
     }
 
     private fun scrollClearOfFloatingDock(tag: String): SemanticsNodeInteraction {

@@ -109,6 +109,7 @@ class LoginScreenTest {
         composeRule.onNodeWithText("Use Claude or ChatGPT on your phone").assertIsDisplayed()
         composeRule.onNodeWithText("100% usable in Airplane Mode").assertIsDisplayed()
         composeRule.onNodeWithText("Private by default").assertIsDisplayed()
+        composeRule.onNodeWithTag("google_logo_icon", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("Continue with Google").assertIsDisplayed()
         composeRule.onNodeWithText("Explore Kyoto Demo (No Sign-In)").assertIsDisplayed()
         composeRule.onNodeWithText("Only your name & email are used • Syncs across devices").assertIsDisplayed()

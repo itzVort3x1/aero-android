@@ -36,6 +36,7 @@ import com.aero.travel.ui.trips.ByoAiStep
 import com.aero.travel.ui.trips.ByoAiWizardScreen
 import com.aero.travel.ui.trips.CreateBlankTripSheet
 import com.aero.travel.ui.trips.EmptyTripsScreen
+import com.aero.travel.ui.trips.TripDetailLoadingScreen
 import com.aero.travel.ui.trips.TripDetailScreen
 import com.aero.travel.ui.trips.TripsDeckScreen
 import com.aero.travel.ui.trips.TripsViewModel
@@ -325,8 +326,21 @@ fun AeroAppRoot(
                         }
                     )
                 } else {
-                    SkeletonHandoffScreen(
-                        onToggleTheme = { authViewModel.onToggleTheme(isDark) }
+                    val summary = tripsState?.trips?.firstOrNull { it.id == route.tripId }
+                    TripDetailLoadingScreen(
+                        tripSummary = summary,
+                        workspaceTab = route.workspaceTab,
+                        isLoading = tripsState?.isLoadingDetail ?: true,
+                        errorMessage = tripsState?.detailBannerMessage?.takeIf { tripsState.isDetailBannerError },
+                        onBackToTrips = authViewModel::navigateToTripsHome,
+                        onRetry = { tripsViewModel?.openTrip(route.tripId) },
+                        onSelectWorkspaceTab = { tab ->
+                            if (tab == AeroWorkspaceTab.TRIPS) {
+                                authViewModel.navigateToTripsHome()
+                            } else {
+                                authViewModel.switchTripWorkspaceTab(tab, route.tripId)
+                            }
+                        }
                     )
                 }
             }

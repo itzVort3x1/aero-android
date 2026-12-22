@@ -56,6 +56,7 @@ import com.aero.travel.ui.components.AeroThumbDaySwitcherBar
 import com.aero.travel.ui.components.AeroTimelineRailCard
 import com.aero.travel.ui.components.AeroTimelineSpineItem
 import com.aero.travel.ui.components.AeroTimelineStopCard
+import com.aero.travel.ui.components.AeroTripHeaderChrome
 import com.aero.travel.ui.components.AeroWorkspaceBottomBar
 import com.aero.travel.ui.components.accentColor
 import com.aero.travel.ui.components.pollCardMetadataTag
@@ -524,77 +525,16 @@ private fun PlanHeaderBar(
     onOpenShareSheet: () -> Unit
 ) {
     val palette = AeroTheme.colors
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Surface(
-            onClick = onBackToTrips,
-            shape = RoundedCornerShape(14.dp),
-            color = palette.cardSurface,
-            border = BorderStroke(1.dp, palette.border),
-            modifier = Modifier
-                .defaultMinSize(minHeight = 40.dp)
-                .testTag(backButtonTestTag)
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
-                Text(backButtonLabel.removePrefix("← "), style = MaterialTheme.typography.labelLarge.copy(fontSize = 12.sp), color = palette.primaryText)
-            }
-        }
-
-        AeroStatusPill(
-            label = if (isMutatingStop) "SYNCING..." else "SYNCED • OFFLINE READY",
-            indicatorColor = if (isMutatingStop) palette.accent else palette.success
-        )
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = trip.headerCoordinatesEyebrow(),
-                style = AeroTextStyles.telemetryMono,
-                color = palette.accent,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = trip.title,
-                style = MaterialTheme.typography.headlineMedium.copy(fontSize = 20.sp, fontWeight = FontWeight.Black),
-                color = palette.primaryText,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        Surface(
-            onClick = onOpenShareSheet,
-            shape = RoundedCornerShape(16.dp),
-            color = palette.cardSurface,
-            border = BorderStroke(1.dp, palette.border),
-            modifier = Modifier
-                .defaultMinSize(minHeight = AeroTheme.spacing.minTouchTarget)
-                .testTag("share_trip_button")
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text("Share", style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.sp), color = palette.primaryText)
-                Icon(Icons.Rounded.Lock, contentDescription = null, tint = palette.warning, modifier = Modifier.size(14.dp))
-            }
-        }
-    }
+    AeroTripHeaderChrome(
+        eyebrow = trip.headerCoordinatesEyebrow(),
+        title = trip.title,
+        statusLabel = if (isMutatingStop) "SYNCING..." else "SYNCED • OFFLINE READY",
+        statusColor = if (isMutatingStop) palette.accent else palette.success,
+        backButtonLabel = backButtonLabel,
+        backButtonTestTag = backButtonTestTag,
+        onBackToTrips = onBackToTrips,
+        onOpenShareSheet = onOpenShareSheet
+    )
 }
 
 @Composable

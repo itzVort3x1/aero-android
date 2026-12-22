@@ -117,13 +117,21 @@ fun AeroPassportHeroCard(
                             shape = CircleShape,
                             color = Color(0x4034D399)
                         ) {
-                            Text(
-                                text = providerBadge,
-                                style = AeroTextStyles.telemetryMono,
-                                color = Color(0xFFD1FAE5),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
+                            Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                if (providerBadge.contains("GOOGLE", ignoreCase = true)) {
+                                    AeroGoogleLogoBadge(size = 14.dp, iconSize = 10.dp)
+                                }
+                                Text(
+                                    text = providerBadge,
+                                    style = AeroTextStyles.telemetryMono,
+                                    color = Color(0xFFD1FAE5),
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
 
