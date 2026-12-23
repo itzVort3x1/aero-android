@@ -33,6 +33,138 @@ enum class BudgetTier(val chipLabel: String, val promptValue: String) {
     LUXURY("Luxury $$$", "luxury")
 }
 
+/**
+ * Selection cardinality for a server-driven BYO-AI prompt category.
+ */
+enum class PromptSelectionMode {
+    MULTI,
+    SINGLE;
+
+    companion object {
+        fun fromWire(raw: String?): PromptSelectionMode =
+            if (raw.equals("SINGLE", ignoreCase = true)) SINGLE else MULTI
+    }
+}
+
+data class PromptCategoryOption(
+    val id: String,
+    val label: String,
+    val promptValue: String,
+    val isDefault: Boolean = false,
+    val sortOrder: Int = 0
+)
+
+data class PromptCategory(
+    val key: String,
+    val title: String,
+    val selectionMode: PromptSelectionMode,
+    val hintLabel: String,
+    val promptLabel: String,
+    val sortOrder: Int = 0,
+    val options: List<PromptCategoryOption>
+) {
+    fun defaultSelectionIds(): Set<String> = when (selectionMode) {
+        PromptSelectionMode.MULTI -> options.filter { it.isDefault }.map { it.id }.toSet()
+        PromptSelectionMode.SINGLE -> listOfNotNull(
+            options.firstOrNull { it.isDefault }?.id ?: options.firstOrNull()?.id
+        ).toSet()
+    }
+
+    fun toggleOption(currentSelectedIds: Set<String>, optionId: String): Set<String> {
+        if (options.none { it.id == optionId }) return currentSelectedIds
+        return when (selectionMode) {
+            PromptSelectionMode.MULTI -> if (optionId in currentSelectedIds) {
+                currentSelectedIds - optionId
+            } else {
+                currentSelectedIds + optionId
+            }
+            PromptSelectionMode.SINGLE -> setOf(optionId)
+        }
+    }
+
+    fun trailingHint(selectedIds: Set<String>): String = when (selectionMode) {
+        PromptSelectionMode.MULTI -> if (selectedIds.isNotEmpty()) "${selectedIds.size} SELECTED" else hintLabel
+        PromptSelectionMode.SINGLE -> hintLabel
+    }
+
+    fun selectedPromptValues(selectedIds: Set<String>): List<String> {
+        val selected = options.filter { it.id in selectedIds }.map { it.promptValue }
+        return when (selectionMode) {
+            PromptSelectionMode.MULTI -> selected.distinct()
+            PromptSelectionMode.SINGLE -> selected.take(1)
+        }
+    }
+}
+
+data class PromptCatalog(
+    val versionHash: Long = 0L,
+    val categories: List<PromptCategory>
+) {
+    fun defaultSelections(): Map<String, Set<String>> =
+        categories.associate { it.key to it.defaultSelectionIds() }
+
+    /**
+     * Aligns [existing] user picks to the latest server catalog while initializing newly added categories.
+     */
+    fun mergeSelections(existing: Map<String, Set<String>>): Map<String, Set<String>> =
+        categories.associate { category ->
+            val validIds = category.options.map { it.id }.toSet()
+            val merged = if (!existing.containsKey(category.key)) {
+                category.defaultSelectionIds()
+            } else {
+                val intersected = existing[category.key].orEmpty().filter { it in validIds }.toSet()
+                when (category.selectionMode) {
+                    PromptSelectionMode.MULTI -> intersected
+                    PromptSelectionMode.SINGLE -> if (intersected.isNotEmpty()) {
+                        setOf(category.options.first { it.id in intersected }.id)
+                    } else {
+                        category.defaultSelectionIds()
+                    }
+                }
+            }
+            category.key to merged
+        }
+}
+
+/**
+ * Bundled instant offline fallback catalog matching backend V2__prompt_categories.sql defaults.
+ */
+object DefaultPromptCatalog {
+    fun catalog(): PromptCatalog = PromptCatalog(
+        versionHash = 0L,
+        categories = listOf(
+            PromptCategory(
+                key = "interests",
+                title = "INTERESTS & VIBES",
+                selectionMode = PromptSelectionMode.MULTI,
+                hintLabel = "MULTI-SELECT",
+                promptLabel = "Interests",
+                sortOrder = 1,
+                options = listOf(
+                    PromptCategoryOption("food", "Food", "Food", isDefault = true, sortOrder = 1),
+                    PromptCategoryOption("temples", "Temples", "Temples", isDefault = true, sortOrder = 2),
+                    PromptCategoryOption("museums", "Museums", "Museums", isDefault = false, sortOrder = 3),
+                    PromptCategoryOption("nature", "Nature", "Nature", isDefault = false, sortOrder = 4),
+                    PromptCategoryOption("hidden_cafes", "Hidden Cafes", "Hidden Cafes", isDefault = false, sortOrder = 5)
+                )
+            ),
+            PromptCategory(
+                key = "budget",
+                title = "BUDGET",
+                selectionMode = PromptSelectionMode.SINGLE,
+                hintLabel = "SINGLE CHOICE",
+                promptLabel = "Budget",
+                sortOrder = 2,
+                options = listOf(
+                    PromptCategoryOption("budget", "Budget $", "budget-friendly", isDefault = false, sortOrder = 1),
+                    PromptCategoryOption("moderate", "Moderate $$", "moderate", isDefault = true, sortOrder = 2),
+                    PromptCategoryOption("luxury", "Luxury $$$", "luxury", isDefault = false, sortOrder = 3)
+                )
+            )
+        )
+    )
+}
+
 data class TripSummary(
     val id: String,
     val ownerId: String = "",

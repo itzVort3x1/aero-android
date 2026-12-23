@@ -10,6 +10,8 @@ import com.aero.travel.domain.auth.AuthRepository
 import com.aero.travel.domain.auth.AuthResult
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.AuthSignInRequest
+import com.aero.travel.domain.auth.ServerAvailability
+import com.aero.travel.domain.auth.ServerAvailabilityChecker
 import com.aero.travel.domain.media.AvatarImageLoader
 import com.aero.travel.domain.preferences.AeroToggleKey
 import com.aero.travel.domain.preferences.FixedOfflineCacheStatsProvider
@@ -41,7 +43,9 @@ class AuthViewModel(
     private val userPreferencesRepository: UserPreferencesRepository = InMemoryUserPreferencesRepository(),
     private val offlineCacheStatsProvider: OfflineCacheStatsProvider = FixedOfflineCacheStatsProvider(),
     private val avatarImageLoader: AvatarImageLoader? = null,
-    private val tripRepository: TripRepository? = null
+    private val tripRepository: TripRepository? = null,
+    private val serverAvailabilityChecker: ServerAvailabilityChecker = ServerAvailabilityChecker { ServerAvailability.Available },
+    private val warmUpServer: suspend () -> Unit = {}
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -89,6 +93,11 @@ class AuthViewModel(
 
         viewModelScope.launch {
             val restored = authRepository.restoreSession()
+            if (restored == null || restored.isGuestDemo) {
+                launch {
+                    runCatching { warmUpServer() }
+                }
+            }
             if (restored != null && !restored.isGuestDemo) {
                 val cachedTrips = tripRepository?.loadCachedTrips().orEmpty()
                 val targetRoute = resolveInitialAuthenticatedRoute(restored, cachedTrips)
@@ -160,6 +169,21 @@ class AuthViewModel(
         }
 
         authJob = viewModelScope.launch {
+            when (val health = serverAvailabilityChecker.checkAvailability()) {
+                is ServerAvailability.Unavailable -> {
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingGoogle = false,
+                            errorMessage = health.message,
+                            route = AeroRoute.Login
+                        )
+                    }
+                    return@launch
+                }
+
+                ServerAvailability.Available -> Unit
+            }
+
             when (val credResult = googleIdTokenClient.requestGoogleIdToken(activityContext)) {
                 is GoogleCredentialResult.Cancelled -> _uiState.update {
                     it.copy(
@@ -479,7 +503,9 @@ class AuthViewModel(
             userPreferencesRepository: UserPreferencesRepository = InMemoryUserPreferencesRepository(),
             offlineCacheStatsProvider: OfflineCacheStatsProvider = FixedOfflineCacheStatsProvider(),
             avatarImageLoader: AvatarImageLoader? = null,
-            tripRepository: TripRepository? = null
+            tripRepository: TripRepository? = null,
+            serverAvailabilityChecker: ServerAvailabilityChecker = ServerAvailabilityChecker { ServerAvailability.Available },
+            warmUpServer: suspend () -> Unit = {}
         ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -490,7 +516,9 @@ class AuthViewModel(
                         userPreferencesRepository = userPreferencesRepository,
                         offlineCacheStatsProvider = offlineCacheStatsProvider,
                         avatarImageLoader = avatarImageLoader,
-                        tripRepository = tripRepository
+                        tripRepository = tripRepository,
+                        serverAvailabilityChecker = serverAvailabilityChecker,
+                        warmUpServer = warmUpServer
                     ) as T
                 }
                 throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")

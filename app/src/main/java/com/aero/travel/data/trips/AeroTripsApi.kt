@@ -4,6 +4,10 @@ import com.aero.travel.domain.trips.AiDraftDay
 import com.aero.travel.domain.trips.AiDraftStop
 import com.aero.travel.domain.trips.AiDraftTrip
 import com.aero.travel.domain.trips.OnlineViewer
+import com.aero.travel.domain.trips.PromptCatalog
+import com.aero.travel.domain.trips.PromptCategory
+import com.aero.travel.domain.trips.PromptCategoryOption
+import com.aero.travel.domain.trips.PromptSelectionMode
 import com.aero.travel.domain.trips.StopRichMetadataCodec
 import com.aero.travel.domain.trips.TripDay
 import com.aero.travel.domain.trips.TripDetail
@@ -12,8 +16,10 @@ import com.aero.travel.domain.trips.TripStop
 import com.aero.travel.domain.trips.TripStopType
 import com.aero.travel.domain.trips.TripSummary
 import kotlinx.serialization.Serializable
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.POST
 import retrofit2.http.Path
 
@@ -73,12 +79,39 @@ data class TripDetailResponseDto(
 )
 
 @Serializable
+data class PromptOptionDto(
+    val id: String,
+    val label: String,
+    val promptValue: String,
+    val isDefault: Boolean = false,
+    val sortOrder: Int = 0
+)
+
+@Serializable
+data class PromptCategoryDto(
+    val key: String,
+    val title: String,
+    val selectionMode: String = "MULTI",
+    val hintLabel: String = "",
+    val promptLabel: String = "",
+    val sortOrder: Int = 0,
+    val options: List<PromptOptionDto> = emptyList()
+)
+
+@Serializable
+data class PromptCatalogResponseDto(
+    val versionHash: Long = 0L,
+    val categories: List<PromptCategoryDto> = emptyList()
+)
+
+@Serializable
 data class PromptBuilderRequestDto(
     val destination: String,
     val startDate: String,
     val endDate: String,
     val interests: String? = null,
-    val budget: String? = null
+    val budget: String? = null,
+    val categorySelections: Map<String, List<String>>? = null
 )
 
 @Serializable
@@ -194,6 +227,11 @@ interface AeroTripsApi {
         @Body request: SyncBatchRequestDto
     ): SyncBatchResponseDto
 
+    @GET("api/trips/import/categories")
+    suspend fun getPromptCategories(
+        @Header("If-None-Match") ifNoneMatch: String? = null
+    ): Response<PromptCatalogResponseDto>
+
     @POST("api/trips/import/prompt")
     suspend fun buildAiPrompt(@Body request: PromptBuilderRequestDto): PromptBuilderResponseDto
 
@@ -215,6 +253,36 @@ interface AeroTripsApi {
         @Body request: ShareLinkRequestDto
     ): ShareLinkResponseDto
 }
+
+fun PromptCatalogResponseDto.toDomain(): PromptCatalog = PromptCatalog(
+    versionHash = versionHash,
+    categories = categories
+        .sortedWith(compareBy<PromptCategoryDto> { it.sortOrder }.thenBy { it.key })
+        .map { cat ->
+            val mode = PromptSelectionMode.fromWire(cat.selectionMode)
+            PromptCategory(
+                key = cat.key,
+                title = cat.title,
+                selectionMode = mode,
+                hintLabel = cat.hintLabel.ifBlank {
+                    if (mode == PromptSelectionMode.SINGLE) "SINGLE CHOICE" else "MULTI-SELECT"
+                },
+                promptLabel = cat.promptLabel.ifBlank { cat.title },
+                sortOrder = cat.sortOrder,
+                options = cat.options
+                    .sortedWith(compareBy<PromptOptionDto> { it.sortOrder }.thenBy { it.id })
+                    .map { opt ->
+                        PromptCategoryOption(
+                            id = opt.id,
+                            label = opt.label,
+                            promptValue = opt.promptValue,
+                            isDefault = opt.isDefault,
+                            sortOrder = opt.sortOrder
+                        )
+                    }
+            )
+        }
+)
 
 fun TripEntityDto.toDomain(): TripSummary = TripSummary(
     id = id,

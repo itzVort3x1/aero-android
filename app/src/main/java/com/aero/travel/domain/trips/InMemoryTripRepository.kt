@@ -13,15 +13,21 @@ import java.util.UUID
  */
 class InMemoryTripRepository(
     initialTrips: List<TripDetail> = emptyList(),
-    private val forcedFailure: Throwable? = null
+    private val forcedFailure: Throwable? = null,
+    initialPromptCatalog: PromptCatalog = DefaultPromptCatalog.catalog()
 ) : TripRepository {
 
+    private var promptCatalog: PromptCatalog = initialPromptCatalog
     private val details = initialTrips.associateBy { it.id }.toMutableMap()
     private val _trips = MutableStateFlow(initialTrips.map { it.toSummary() })
     override val trips: StateFlow<List<TripSummary>> = _trips.asStateFlow()
 
     var refreshCount: Int = 0
     var clearCacheCount: Int = 0
+
+    fun updatePromptCatalog(catalog: PromptCatalog) {
+        promptCatalog = catalog
+    }
 
     override suspend fun loadCachedTrips(): List<TripSummary> = _trips.value
 
@@ -70,6 +76,21 @@ class InMemoryTripRepository(
         storeDetail(detail)
         return Result.success(detail)
     }
+
+    override suspend fun loadCachedPromptCatalog(): PromptCatalog = promptCatalog
+
+    override suspend fun refreshPromptCatalog(): Result<PromptCatalog> {
+        forcedFailure?.let { return Result.failure(it) }
+        return Result.success(promptCatalog)
+    }
+
+    override suspend fun buildAiPrompt(
+        destination: String,
+        startDate: String,
+        endDate: String,
+        categories: List<PromptCategory>,
+        selections: Map<String, Set<String>>
+    ): AiPromptBundle = AiDraftParser.buildOfflinePrompt(destination, startDate, endDate, categories, selections)
 
     override suspend fun buildAiPrompt(
         destination: String,

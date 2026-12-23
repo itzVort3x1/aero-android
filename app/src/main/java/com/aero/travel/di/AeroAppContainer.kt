@@ -4,6 +4,7 @@ import android.content.Context
 import com.aero.travel.BuildConfig
 import com.aero.travel.data.auth.AeroAuthApi
 import com.aero.travel.data.auth.AndroidKeystoreSessionStore
+import com.aero.travel.data.auth.BackendServerAvailabilityChecker
 import com.aero.travel.data.auth.CredentialManagerGoogleIdTokenClient
 import com.aero.travel.data.auth.GoogleIdTokenClient
 import com.aero.travel.data.auth.GuestDemoAuthStrategy
@@ -20,6 +21,8 @@ import com.aero.travel.data.trips.FilePollVoteStore
 import com.aero.travel.data.trips.FileTripCacheStore
 import com.aero.travel.data.trips.RemoteTripRepository
 import com.aero.travel.domain.auth.AuthRepository
+import com.aero.travel.domain.auth.ServerAvailability
+import com.aero.travel.domain.auth.ServerAvailabilityChecker
 import com.aero.travel.domain.auth.SessionStore
 import com.aero.travel.domain.media.AvatarImageLoader
 import com.aero.travel.domain.preferences.OfflineCacheStatsProvider
@@ -41,6 +44,10 @@ interface AeroAppContainer {
     val userPreferencesRepository: UserPreferencesRepository
     val offlineCacheStatsProvider: OfflineCacheStatsProvider
     val backendBaseUrl: String
+    val serverAvailabilityChecker: ServerAvailabilityChecker
+        get() = ServerAvailabilityChecker { ServerAvailability.Available }
+    val warmUpServer: suspend () -> Unit
+        get() = {}
 }
 
 class DefaultAeroAppContainer(
@@ -83,6 +90,22 @@ class DefaultAeroAppContainer(
 
     private val authApi: AeroAuthApi by lazy {
         retrofit.create(AeroAuthApi::class.java)
+    }
+
+    private val healthApi: AeroAuthApi by lazy {
+        AeroNetworkFactory.createRetrofit(
+            baseUrl = backendBaseUrl,
+            okHttpClient = AeroNetworkFactory.createHealthCheckOkHttpClient(BuildConfig.VERSION_NAME),
+            json = json
+        ).create(AeroAuthApi::class.java)
+    }
+
+    override val serverAvailabilityChecker: ServerAvailabilityChecker by lazy {
+        BackendServerAvailabilityChecker(healthApi = healthApi, errorParser = errorParser)
+    }
+
+    override val warmUpServer: suspend () -> Unit = {
+        runCatching { authApi.checkHealth() }
     }
 
     private val tripsApi: AeroTripsApi by lazy {

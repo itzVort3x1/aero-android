@@ -9,6 +9,8 @@ import com.aero.travel.domain.auth.AuthResult
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.AuthSignInRequest
 import com.aero.travel.domain.auth.PassportTripSummary
+import com.aero.travel.domain.auth.ServerAvailability
+import com.aero.travel.domain.auth.ServerAvailabilityChecker
 import com.aero.travel.domain.auth.SessionStore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -173,6 +175,33 @@ class RemoteAuthRepository(
     companion object {
         const val SESSION_EXPIRED_MESSAGE =
             "Your AERO session expired or was rejected. Please sign in again."
+    }
+}
+
+/**
+ * Probes GET /actuator/health with a short timeout before starting Google Credential Manager
+ * so sleeping/unavailable servers surface a clear server-unavailable message immediately.
+ */
+class BackendServerAvailabilityChecker(
+    private val healthApi: AeroAuthApi,
+    private val errorParser: ApiErrorParser = ApiErrorParser()
+) : ServerAvailabilityChecker {
+
+    override suspend fun checkAvailability(): ServerAvailability {
+        return try {
+            val response = healthApi.checkHealth()
+            if (response.isSuccessful) {
+                ServerAvailability.Available
+            } else {
+                ServerAvailability.Unavailable(
+                    errorParser.toUserMessage(HttpException(response))
+                )
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (ex: Throwable) {
+            ServerAvailability.Unavailable(errorParser.toUserMessage(ex))
+        }
     }
 }
 

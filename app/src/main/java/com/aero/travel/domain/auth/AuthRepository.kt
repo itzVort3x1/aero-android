@@ -12,6 +12,18 @@ interface AuthProviderStrategy {
 }
 
 /**
+ * Result of checking whether aero-backend is awake and reachable before opening external auth UI.
+ */
+sealed interface ServerAvailability {
+    data object Available : ServerAvailability
+    data class Unavailable(val message: String) : ServerAvailability
+}
+
+fun interface ServerAvailabilityChecker {
+    suspend fun checkAvailability(): ServerAvailability
+}
+
+/**
  * Port managing the active AERO session independently of UI or backend transport details.
  */
 interface AuthRepository {

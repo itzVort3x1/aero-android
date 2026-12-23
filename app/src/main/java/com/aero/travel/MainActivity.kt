@@ -60,7 +60,9 @@ class MainActivity : ComponentActivity() {
                     userPreferencesRepository = appContainer.userPreferencesRepository,
                     offlineCacheStatsProvider = appContainer.offlineCacheStatsProvider,
                     avatarImageLoader = appContainer.avatarImageLoader,
-                    tripRepository = appContainer.tripRepository
+                    tripRepository = appContainer.tripRepository,
+                    serverAvailabilityChecker = appContainer.serverAvailabilityChecker,
+                    warmUpServer = appContainer.warmUpServer
                 )
             )
             val tripsViewModel: TripsViewModel = viewModel(
@@ -254,8 +256,8 @@ fun AeroAppRoot(
                     destination = tripsState.byoDestination,
                     startDate = tripsState.byoStartDate,
                     endDate = tripsState.byoEndDate,
-                    selectedVibes = tripsState.byoSelectedVibes,
-                    budgetTier = tripsState.byoBudgetTier,
+                    categories = tripsState.byoCategories,
+                    selectedOptionsByCategory = tripsState.byoSelections,
                     promptBundle = tripsState.byoPromptBundle,
                     rawSharedText = tripsState.byoRawSharedText,
                     receivedFromAndroidShare = tripsState.byoReceivedFromShare,
@@ -269,8 +271,7 @@ fun AeroAppRoot(
                     onDestinationChange = tripsViewModel::onByoDestinationChange,
                     onStartDateChange = tripsViewModel::onByoStartDateChange,
                     onEndDateChange = tripsViewModel::onByoEndDateChange,
-                    onToggleVibe = tripsViewModel::onToggleByoVibe,
-                    onSelectBudget = tripsViewModel::onSelectByoBudget,
+                    onSelectCategoryOption = tripsViewModel::onSelectByoCategoryOption,
                     onLaunchedExternalAi = tripsViewModel::onLaunchedExternalAi,
                     onRawTextChange = tripsViewModel::onByoRawTextChange,
                     onHydrateAndOpenStep3 = tripsViewModel::onHydrateAndOpenStep3,

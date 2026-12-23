@@ -11,8 +11,10 @@ import com.aero.travel.domain.trips.AddStopInput
 import com.aero.travel.domain.trips.AiDraftDay
 import com.aero.travel.domain.trips.AiDraftStop
 import com.aero.travel.domain.trips.AiDraftTrip
+import com.aero.travel.domain.trips.DefaultPromptCatalog
 import com.aero.travel.domain.trips.GroupPoll
 import com.aero.travel.domain.trips.PollOption
+import com.aero.travel.domain.trips.PromptSelectionMode
 import com.aero.travel.domain.trips.StopRichMetadataCodec
 import com.aero.travel.domain.trips.TripRole
 import com.aero.travel.domain.trips.TripStopType
@@ -283,5 +285,90 @@ class RemoteTripRepositoryTest {
         val res = repository.refreshTrips()
         assertTrue(res.isFailure)
         assertEquals(1, fakeAuth.unauthorizedCount)
+    }
+
+    @Test
+    fun promptCatalog_fetchesCachesHandles304FallsBackOfflineAndSendsCategorySelections() = runTest {
+        // Uncached offline start returns instant bundled catalog matching V2 seed
+        assertEquals(2, repository.loadCachedPromptCatalog().categories.size)
+
+        // 1) Backend returns dynamic 3rd category ("pace")
+        val serverCatalogJson = """
+            {
+              "versionHash": 987654,
+              "categories": [
+                {
+                  "key": "pace",
+                  "title": "TRIP PACE",
+                  "selectionMode": "SINGLE",
+                  "hintLabel": "SINGLE CHOICE",
+                  "promptLabel": "Pace",
+                  "sortOrder": 3,
+                  "options": [
+                    {"id": "packed", "label": "Packed", "promptValue": "packed", "isDefault": false, "sortOrder": 2},
+                    {"id": "relaxed", "label": "Relaxed", "promptValue": "relaxed", "isDefault": true, "sortOrder": 1}
+                  ]
+                },
+                {
+                  "key": "interests",
+                  "title": "INTERESTS & VIBES",
+                  "selectionMode": "MULTI",
+                  "hintLabel": "MULTI-SELECT",
+                  "promptLabel": "Interests",
+                  "sortOrder": 1,
+                  "options": [
+                    {"id": "food", "label": "Food", "promptValue": "Food", "isDefault": true, "sortOrder": 1}
+                  ]
+                }
+              ]
+            }
+        """.trimIndent()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(serverCatalogJson))
+
+        val refreshed = repository.refreshPromptCatalog().getOrThrow()
+        assertEquals(987654L, refreshed.versionHash)
+        // Sorted by sortOrder ascending -> interests (1), pace (3)
+        assertEquals(listOf("interests", "pace"), refreshed.categories.map { it.key })
+        assertEquals(PromptSelectionMode.SINGLE, refreshed.categories[1].selectionMode)
+        assertEquals(listOf("relaxed", "packed"), refreshed.categories[1].options.map { it.id })
+        assertEquals("/api/trips/import/categories", server.takeRequest().path)
+
+        // 2) Subsequent refresh sends If-None-Match ETag and keeps cached catalog on 304
+        server.enqueue(MockResponse().setResponseCode(304))
+        val notModified = repository.refreshPromptCatalog().getOrThrow()
+        assertEquals(2, notModified.categories.size)
+        val conditionalReq = server.takeRequest()
+        assertEquals("\"987654\"", conditionalReq.getHeader("If-None-Match"))
+
+        // 3) Network 500 falls back to last cached server catalog cleanly
+        server.enqueue(MockResponse().setResponseCode(500))
+        val offlineFallback = repository.refreshPromptCatalog().getOrThrow()
+        assertEquals(listOf("interests", "pace"), offlineFallback.categories.map { it.key })
+        server.takeRequest()
+
+        // 4) buildAiPrompt sends dynamic categorySelections + legacy compatibility fields
+        server.enqueue(
+            MockResponse().setResponseCode(200).setBody(
+                """{"promptText":"Server dynamic prompt","claudePrefillUrl":"https://claude.ai/new?q=ok","chatgptPrefillUrl":"https://chatgpt.com/?q=ok"}"""
+            )
+        )
+        val promptBundle = repository.buildAiPrompt(
+            destination = "Kyoto, Japan",
+            startDate = "2026-10-12",
+            endDate = "2026-10-16",
+            categories = refreshed.categories,
+            selections = mapOf("interests" to setOf("food"), "pace" to setOf("relaxed"))
+        )
+        assertEquals("Server dynamic prompt", promptBundle.promptText)
+        val promptReq = server.takeRequest()
+        assertEquals("/api/trips/import/prompt", promptReq.path)
+        val promptBody = promptReq.body.readUtf8()
+        assertTrue(promptBody.contains("\"categorySelections\""))
+        assertTrue(promptBody.contains("\"pace\":[\"relaxed\"]"))
+        assertTrue(promptBody.contains("\"interests\":\"Food\""))
+
+        // 5) Sign-out cache clear reverts cached catalog cleanly to DefaultPromptCatalog
+        repository.clearLocalCache()
+        assertEquals(DefaultPromptCatalog.catalog(), repository.loadCachedPromptCatalog())
     }
 }
