@@ -41,8 +41,13 @@ import com.aero.travel.domain.auth.AeroUser
 import com.aero.travel.domain.auth.AuthProvider
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.InMemorySessionStore
+import com.aero.travel.domain.trips.DefaultPromptCatalog
 import com.aero.travel.domain.trips.InMemoryTripRepository
 import com.aero.travel.domain.trips.OnlineViewer
+import com.aero.travel.domain.trips.PromptCatalog
+import com.aero.travel.domain.trips.PromptCategory
+import com.aero.travel.domain.trips.PromptCategoryOption
+import com.aero.travel.domain.trips.PromptSelectionMode
 import com.aero.travel.domain.trips.TripDetail
 import com.aero.travel.domain.trips.TripRepository
 import com.aero.travel.domain.trips.TripStopType
@@ -180,8 +185,8 @@ class AddTripScreensTest {
                     destination = state.byoDestination,
                     startDate = state.byoStartDate,
                     endDate = state.byoEndDate,
-                    selectedVibes = state.byoSelectedVibes,
-                    budgetTier = state.byoBudgetTier,
+                    categories = state.byoCategories,
+                    selectedOptionsByCategory = state.byoSelections,
                     promptBundle = state.byoPromptBundle,
                     rawSharedText = state.byoRawSharedText,
                     receivedFromAndroidShare = state.byoReceivedFromShare,
@@ -195,8 +200,7 @@ class AddTripScreensTest {
                     onDestinationChange = tripsViewModel::onByoDestinationChange,
                     onStartDateChange = tripsViewModel::onByoStartDateChange,
                     onEndDateChange = tripsViewModel::onByoEndDateChange,
-                    onToggleVibe = tripsViewModel::onToggleByoVibe,
-                    onSelectBudget = tripsViewModel::onSelectByoBudget,
+                    onSelectCategoryOption = tripsViewModel::onSelectByoCategoryOption,
                     onLaunchedExternalAi = tripsViewModel::onLaunchedExternalAi,
                     onRawTextChange = tripsViewModel::onByoRawTextChange,
                     onHydrateAndOpenStep3 = tripsViewModel::onHydrateAndOpenStep3,
@@ -215,9 +219,9 @@ class AddTripScreensTest {
             }
         }
 
-        // Step 1: separated Interests & Vibes + Budget categories with >= 48dp touch targets
+        // Step 1: separated server-driven Interests & Vibes + Budget categories with >= 48dp touch targets
         composeRule.onNodeWithText("STEP 1/3").assertIsDisplayed()
-        composeRule.onNodeWithTag("byo_category_vibes").assertIsDisplayed()
+        composeRule.onNodeWithTag("byo_category_interests").assertIsDisplayed()
         composeRule.onNodeWithText("INTERESTS & VIBES").assertIsDisplayed()
         composeRule.onNodeWithText("2 SELECTED").assertIsDisplayed()
         composeRule.onNodeWithTag("byo_category_budget").assertIsDisplayed()
@@ -225,25 +229,25 @@ class AddTripScreensTest {
         composeRule.onNodeWithText("SINGLE CHOICE").assertIsDisplayed()
 
         listOf(
-            "byo_vibe_Food",
-            "byo_vibe_Temples",
-            "byo_vibe_Museums",
-            "byo_vibe_Nature",
-            "byo_vibe_Hidden Cafes",
-            "byo_budget_BUDGET",
-            "byo_budget_MODERATE",
-            "byo_budget_LUXURY"
+            "byo_option_interests_food",
+            "byo_option_interests_temples",
+            "byo_option_interests_museums",
+            "byo_option_interests_nature",
+            "byo_option_interests_hidden_cafes",
+            "byo_option_budget_budget",
+            "byo_option_budget_moderate",
+            "byo_option_budget_luxury"
         ).forEach { tag ->
             composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         }
 
         // Toggle multi-select vibe chip and switch single-select budget category
-        composeRule.onNodeWithTag("byo_vibe_Museums").performScrollTo().performClick()
-        composeRule.onNodeWithTag("byo_budget_LUXURY").performScrollTo().performClick()
+        composeRule.onNodeWithTag("byo_option_interests_museums").performScrollTo().performClick()
+        composeRule.onNodeWithTag("byo_option_budget_luxury").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithText("3 SELECTED").assertIsDisplayed()
-        assertEquals(true, "Museums" in tripsViewModel.uiState.value.byoSelectedVibes)
-        assertEquals("luxury", tripsViewModel.uiState.value.byoBudgetTier.promptValue)
+        assertEquals(true, "museums" in tripsViewModel.uiState.value.byoSelections["interests"].orEmpty())
+        assertEquals(setOf("luxury"), tripsViewModel.uiState.value.byoSelections["budget"])
 
         composeRule.onNodeWithTag("already_have_reply_button").performScrollTo().performClick()
 
@@ -263,6 +267,82 @@ class AddTripScreensTest {
         composeRule.waitForIdle()
 
         assertEquals("Autumn in Kyoto & Osaka", savedTripTitle)
+    }
+
+    @Test
+    fun byoAiWizard_rendersNewlyAddedServerCategoryAndUpdatesDynamicSelection() {
+        val paceCategory = PromptCategory(
+            key = "pace",
+            title = "TRIP PACE",
+            selectionMode = PromptSelectionMode.SINGLE,
+            hintLabel = "SINGLE CHOICE",
+            promptLabel = "Pace",
+            sortOrder = 3,
+            options = listOf(
+                PromptCategoryOption("relaxed", "Relaxed", "relaxed", isDefault = false, sortOrder = 1),
+                PromptCategoryOption("packed", "Packed", "packed", isDefault = true, sortOrder = 2)
+            )
+        )
+        val repo = InMemoryTripRepository(
+            initialPromptCatalog = PromptCatalog(
+                versionHash = 101L,
+                categories = DefaultPromptCatalog.catalog().categories + paceCategory
+            )
+        )
+        val tripsViewModel = TripsViewModel(repo)
+        tripsViewModel.openByoAiWizard(ByoAiStep.REDIRECT)
+
+        composeRule.setContent {
+            val state = tripsViewModel.uiState.collectAsStateWithLifecycle().value
+            AeroTheme(themeMode = AeroThemeMode.DARK) {
+                ByoAiWizardScreen(
+                    step = state.byoStep,
+                    destination = state.byoDestination,
+                    startDate = state.byoStartDate,
+                    endDate = state.byoEndDate,
+                    categories = state.byoCategories,
+                    selectedOptionsByCategory = state.byoSelections,
+                    promptBundle = state.byoPromptBundle,
+                    rawSharedText = state.byoRawSharedText,
+                    receivedFromAndroidShare = state.byoReceivedFromShare,
+                    parseResult = state.byoParseResult,
+                    editableDraft = state.byoEditableDraft,
+                    selectedEditDayNumber = state.byoSelectedEditDay,
+                    isSavingTrip = state.isSavingByoTrip,
+                    errorMessage = state.byoError,
+                    onBack = {},
+                    onSelectStep = tripsViewModel::onSelectByoStep,
+                    onDestinationChange = tripsViewModel::onByoDestinationChange,
+                    onStartDateChange = tripsViewModel::onByoStartDateChange,
+                    onEndDateChange = tripsViewModel::onByoEndDateChange,
+                    onSelectCategoryOption = tripsViewModel::onSelectByoCategoryOption,
+                    onLaunchedExternalAi = tripsViewModel::onLaunchedExternalAi,
+                    onRawTextChange = tripsViewModel::onByoRawTextChange,
+                    onHydrateAndOpenStep3 = tripsViewModel::onHydrateAndOpenStep3,
+                    onLoadSampleAiReply = tripsViewModel::onLoadSampleAiReply,
+                    onSimulateForgotJson = tripsViewModel::onSimulateForgotJson,
+                    onSelectEditDay = tripsViewModel::onSelectEditDay,
+                    onMoveStop = tripsViewModel::onMoveDraftStop,
+                    onEditStop = tripsViewModel::onUpdateDraftStop,
+                    onRemoveStop = tripsViewModel::onRemoveDraftStop,
+                    onDraftTitleChange = tripsViewModel::onDraftTitleChange,
+                    onSaveDraftAndOpenPlan = {},
+                    onDismissError = tripsViewModel::onDismissByoError
+                )
+            }
+        }
+
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            composeRule.onAllNodes(hasTestTag("byo_category_pace")).fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("byo_category_pace").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("TRIP PACE").assertIsDisplayed()
+        composeRule.onNodeWithTag("byo_option_pace_relaxed").performScrollTo().assertHeightIsAtLeast(48.dp)
+        composeRule.onNodeWithTag("byo_option_pace_relaxed").performClick()
+        composeRule.waitForIdle()
+
+        assertEquals(setOf("relaxed"), tripsViewModel.uiState.value.byoSelections["pace"])
+        assertEquals(true, tripsViewModel.uiState.value.byoPromptBundle.promptText.contains("Pace: relaxed."))
     }
 
     @Test

@@ -19,6 +19,26 @@ interface TripRepository {
         endDate: String
     ): Result<TripDetail>
 
+    suspend fun loadCachedPromptCatalog(): PromptCatalog = DefaultPromptCatalog.catalog()
+
+    suspend fun refreshPromptCatalog(): Result<PromptCatalog> = Result.success(DefaultPromptCatalog.catalog())
+
+    suspend fun buildAiPrompt(
+        destination: String,
+        startDate: String,
+        endDate: String,
+        categories: List<PromptCategory>,
+        selections: Map<String, Set<String>>
+    ): AiPromptBundle {
+        val interestsCategory = categories.firstOrNull { it.key.equals("interests", ignoreCase = true) }
+        val budgetCategory = categories.firstOrNull { it.key.equals("budget", ignoreCase = true) }
+        val interestValues = interestsCategory?.selectedPromptValues(selections[interestsCategory.key].orEmpty()).orEmpty()
+        val budgetValue = budgetCategory?.selectedPromptValues(selections[budgetCategory.key].orEmpty())?.firstOrNull()
+        val tier = BudgetTier.entries.firstOrNull { it.promptValue.equals(budgetValue, ignoreCase = true) }
+            ?: BudgetTier.MODERATE
+        return buildAiPrompt(destination, startDate, endDate, interestValues, tier)
+    }
+
     suspend fun buildAiPrompt(
         destination: String,
         startDate: String,

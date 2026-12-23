@@ -8,7 +8,10 @@ import com.aero.travel.domain.trips.AddStopInput
 import com.aero.travel.domain.trips.AiDraftTrip
 import com.aero.travel.domain.trips.AiPromptBundle
 import com.aero.travel.domain.trips.BudgetTier
+import com.aero.travel.domain.trips.DefaultPromptCatalog
 import com.aero.travel.domain.trips.OnlineViewer
+import com.aero.travel.domain.trips.PromptCatalog
+import com.aero.travel.domain.trips.PromptCategory
 import com.aero.travel.domain.trips.ShareLinkInfo
 import com.aero.travel.domain.trips.StopRichMetadataCodec
 import com.aero.travel.domain.trips.TripDetail
@@ -34,13 +37,15 @@ import java.util.UUID
 @Serializable
 data class CachedTripsSnapshot(
     val summaries: List<TripEntityDto> = emptyList(),
-    val details: Map<String, TripDetailResponseDto> = emptyMap()
+    val details: Map<String, TripDetailResponseDto> = emptyMap(),
+    val promptCatalog: PromptCatalogResponseDto? = null
 )
 
 interface TripCacheStore {
     suspend fun loadSnapshot(): CachedTripsSnapshot
     suspend fun saveSummaries(summaries: List<TripEntityDto>)
     suspend fun saveDetail(detail: TripDetailResponseDto)
+    suspend fun savePromptCatalog(catalog: PromptCatalogResponseDto)
     suspend fun clear()
 }
 
@@ -52,6 +57,9 @@ class InMemoryTripCacheStore : TripCacheStore {
     }
     override suspend fun saveDetail(detail: TripDetailResponseDto) {
         snapshot = snapshot.copy(details = snapshot.details + (detail.id to detail))
+    }
+    override suspend fun savePromptCatalog(catalog: PromptCatalogResponseDto) {
+        snapshot = snapshot.copy(promptCatalog = catalog)
     }
     override suspend fun clear() {
         snapshot = CachedTripsSnapshot()
@@ -93,7 +101,12 @@ class FileTripCacheStore(
             endDate = detail.endDate
         )
         val mergedSummaries = listOf(summaryItem) + current.summaries.filterNot { it.id == detail.id }
-        persist(CachedTripsSnapshot(summaries = mergedSummaries, details = updatedDetails))
+        persist(current.copy(summaries = mergedSummaries, details = updatedDetails))
+    }
+
+    override suspend fun savePromptCatalog(catalog: PromptCatalogResponseDto) = withContext(Dispatchers.IO) {
+        val current = loadSnapshot()
+        persist(current.copy(promptCatalog = catalog))
     }
 
     override suspend fun clear() = withContext(Dispatchers.IO) {
@@ -178,6 +191,56 @@ class RemoteTripRepository(
         persistAndEmitCreatedTrip(dto)
     }
 
+    override suspend fun loadCachedPromptCatalog(): PromptCatalog {
+        val cached = cacheStore.loadSnapshot().promptCatalog?.takeIf { it.categories.isNotEmpty() }
+        return cached?.toDomain() ?: DefaultPromptCatalog.catalog()
+    }
+
+    override suspend fun refreshPromptCatalog(): Result<PromptCatalog> {
+        val cachedDto = cacheStore.loadSnapshot().promptCatalog?.takeIf { it.categories.isNotEmpty() }
+        val ifNoneMatch = cachedDto?.versionHash?.takeIf { it != 0L }?.let { "\"$it\"" }
+
+        val networkResult = executeGuarded {
+            val response = tripsApi.getPromptCategories(ifNoneMatch = ifNoneMatch)
+            if (response.code() == 304 && cachedDto != null) {
+                return@executeGuarded cachedDto.toDomain()
+            }
+            if (!response.isSuccessful) {
+                throw HttpException(response)
+            }
+            val body = response.body()?.takeIf { it.categories.isNotEmpty() }
+                ?: return@executeGuarded (cachedDto?.toDomain() ?: DefaultPromptCatalog.catalog())
+            cacheStore.savePromptCatalog(body)
+            body.toDomain()
+        }
+        if (networkResult.isSuccess) return networkResult
+        return cachedDto?.let { Result.success(it.toDomain()) } ?: networkResult
+    }
+
+    override suspend fun buildAiPrompt(
+        destination: String,
+        startDate: String,
+        endDate: String,
+        categories: List<PromptCategory>,
+        selections: Map<String, Set<String>>
+    ): AiPromptBundle {
+        val categorySelections = categories.mapNotNull { category ->
+            val values = category.selectedPromptValues(selections[category.key].orEmpty())
+            values.takeIf { it.isNotEmpty() }?.let { category.key to it }
+        }.toMap()
+        val request = PromptBuilderRequestDto(
+            destination = destination.trim(),
+            startDate = startDate.trim(),
+            endDate = endDate.trim(),
+            interests = categorySelections["interests"]?.joinToString(", "),
+            budget = categorySelections["budget"]?.firstOrNull(),
+            categorySelections = categorySelections.takeIf { it.isNotEmpty() }
+        )
+        return fetchPromptBundleOrFallback(request) {
+            AiDraftParser.buildOfflinePrompt(destination, startDate, endDate, categories, selections)
+        }
+    }
+
     override suspend fun buildAiPrompt(
         destination: String,
         startDate: String,
@@ -185,30 +248,31 @@ class RemoteTripRepository(
         interests: List<String>,
         budget: BudgetTier
     ): AiPromptBundle {
+        val request = PromptBuilderRequestDto(
+            destination = destination.trim(),
+            startDate = startDate.trim(),
+            endDate = endDate.trim(),
+            interests = interests.takeIf { it.isNotEmpty() }?.joinToString(", "),
+            budget = budget.promptValue
+        )
+        return fetchPromptBundleOrFallback(request) {
+            AiDraftParser.buildOfflinePrompt(destination, startDate, endDate, interests, budget)
+        }
+    }
+
+    private suspend inline fun fetchPromptBundleOrFallback(
+        request: PromptBuilderRequestDto,
+        offlineFallback: () -> AiPromptBundle
+    ): AiPromptBundle {
         val networkBundle = runCatching {
-            val resp = tripsApi.buildAiPrompt(
-                PromptBuilderRequestDto(
-                    destination = destination.trim(),
-                    startDate = startDate.trim(),
-                    endDate = endDate.trim(),
-                    interests = interests.takeIf { it.isNotEmpty() }?.joinToString(", "),
-                    budget = budget.promptValue
-                )
-            )
+            val resp = tripsApi.buildAiPrompt(request)
             AiPromptBundle(
                 promptText = resp.promptText,
                 claudeUrl = resp.claudePrefillUrl,
                 chatgptUrl = resp.chatgptPrefillUrl
             )
         }.getOrNull()
-
-        return networkBundle ?: AiDraftParser.buildOfflinePrompt(
-            destination = destination,
-            startDate = startDate,
-            endDate = endDate,
-            interests = interests,
-            budget = budget
-        )
+        return networkBundle ?: offlineFallback()
     }
 
     override suspend fun importDraft(draft: AiDraftTrip): Result<TripDetail> = executeGuarded {

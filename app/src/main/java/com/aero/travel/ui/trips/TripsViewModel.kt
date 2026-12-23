@@ -7,8 +7,8 @@ import com.aero.travel.data.trips.AiDraftParser
 import com.aero.travel.data.trips.DraftParseResult
 import com.aero.travel.data.trips.SampleRouteCatalog
 import com.aero.travel.domain.trips.AddStopInput
-import com.aero.travel.domain.trips.BudgetTier
 import com.aero.travel.domain.trips.GroupPoll
+import com.aero.travel.domain.trips.PromptCatalog
 import com.aero.travel.domain.trips.SampleRouteTemplate
 import com.aero.travel.domain.trips.TripDetail
 import com.aero.travel.domain.trips.TripRepository
@@ -62,6 +62,7 @@ class TripsViewModel(
                     if (_uiState.value.activeTripDetail == null && list.isNotEmpty()) {
                         openTrip(list.first().id)
                     }
+                    syncByoPromptCatalogIfOnline(refreshPromptAfter = false)
                 },
                 onFailure = { err ->
                     _uiState.update {
@@ -218,8 +219,8 @@ class TripsViewModel(
             destination = state.byoDestination,
             startDate = state.byoStartDate,
             endDate = state.byoEndDate,
-            interests = state.byoSelectedVibes,
-            budget = state.byoBudgetTier
+            categories = state.byoCategories,
+            selections = state.byoSelections
         )
         _uiState.update {
             it.copy(
@@ -228,7 +229,13 @@ class TripsViewModel(
                 byoError = null
             )
         }
-        refreshPromptFromBackendIfOnline()
+        viewModelScope.launch {
+            val cached = runCatching { tripRepository.loadCachedPromptCatalog() }.getOrNull()
+            if (cached != null && cached.categories.isNotEmpty()) {
+                applyPromptCatalog(cached)
+            }
+        }
+        syncByoPromptCatalogIfOnline(refreshPromptAfter = true)
     }
 
     fun onSharedAiTextReceived(sharedText: String) {
@@ -272,19 +279,16 @@ class TripsViewModel(
         updateByoPromptInputs { it.copy(byoEndDate = value) }
     }
 
-    fun onToggleByoVibe(vibe: String) {
+    fun onSelectByoCategoryOption(categoryKey: String, optionId: String) {
         updateByoPromptInputs { state ->
-            val next = if (vibe in state.byoSelectedVibes) {
-                state.byoSelectedVibes - vibe
-            } else {
-                state.byoSelectedVibes + vibe
-            }
-            state.copy(byoSelectedVibes = next)
+            val category = state.byoCategories.firstOrNull { it.key == categoryKey }
+                ?: return@updateByoPromptInputs state
+            val nextSelected = category.toggleOption(
+                currentSelectedIds = state.byoSelections[categoryKey].orEmpty(),
+                optionId = optionId
+            )
+            state.copy(byoSelections = state.byoSelections + (categoryKey to nextSelected))
         }
-    }
-
-    fun onSelectByoBudget(tier: BudgetTier) {
-        updateByoPromptInputs { it.copy(byoBudgetTier = tier) }
     }
 
     fun onLaunchedExternalAi() {
@@ -771,10 +775,40 @@ class TripsViewModel(
                 destination = updated.byoDestination,
                 startDate = updated.byoStartDate,
                 endDate = updated.byoEndDate,
-                interests = updated.byoSelectedVibes,
-                budget = updated.byoBudgetTier
+                categories = updated.byoCategories,
+                selections = updated.byoSelections
             )
             updated.copy(byoPromptBundle = bundle, byoError = null)
+        }
+    }
+
+    private fun applyPromptCatalog(catalog: PromptCatalog) {
+        if (catalog.categories.isEmpty()) return
+        _uiState.update { current ->
+            val mergedSelections = catalog.mergeSelections(current.byoSelections)
+            val bundle = AiDraftParser.buildOfflinePrompt(
+                destination = current.byoDestination,
+                startDate = current.byoStartDate,
+                endDate = current.byoEndDate,
+                categories = catalog.categories,
+                selections = mergedSelections
+            )
+            current.copy(
+                byoCategories = catalog.categories,
+                byoSelections = mergedSelections,
+                byoPromptBundle = bundle
+            )
+        }
+    }
+
+    private fun syncByoPromptCatalogIfOnline(refreshPromptAfter: Boolean) {
+        viewModelScope.launch {
+            tripRepository.refreshPromptCatalog().onSuccess { catalog ->
+                applyPromptCatalog(catalog)
+            }
+            if (refreshPromptAfter) {
+                refreshPromptFromBackendIfOnline()
+            }
         }
     }
 
@@ -785,8 +819,8 @@ class TripsViewModel(
                 destination = state.byoDestination,
                 startDate = state.byoStartDate,
                 endDate = state.byoEndDate,
-                interests = state.byoSelectedVibes,
-                budget = state.byoBudgetTier
+                categories = state.byoCategories,
+                selections = state.byoSelections
             )
             _uiState.update { it.copy(byoPromptBundle = remote) }
         }

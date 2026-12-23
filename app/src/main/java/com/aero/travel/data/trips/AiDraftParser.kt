@@ -3,6 +3,7 @@ package com.aero.travel.data.trips
 import com.aero.travel.domain.trips.AiDraftTrip
 import com.aero.travel.domain.trips.AiPromptBundle
 import com.aero.travel.domain.trips.BudgetTier
+import com.aero.travel.domain.trips.PromptCategory
 import kotlinx.serialization.json.Json
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -14,7 +15,7 @@ sealed interface DraftParseResult {
 }
 
 /**
- * Pure Kotlin client parser & prompt builder mirroring backend AiDraftImportService rules.
+ * Pure Kotlin client parser & prompt builder mirroring backend AiDraftImportService / ByoPromptBuilder rules.
  * Strips conversational AI prose and markdown code fences offline in <16ms.
  */
 object AiDraftParser {
@@ -26,14 +27,59 @@ object AiDraftParser {
         destination: String,
         startDate: String,
         endDate: String,
+        categories: List<PromptCategory>,
+        selections: Map<String, Set<String>>
+    ): AiPromptBundle {
+        val preferenceLines = categories
+            .sortedBy { it.sortOrder }
+            .mapNotNull { category ->
+                val selectedValues = category.selectedPromptValues(selections[category.key].orEmpty())
+                if (selectedValues.isEmpty()) {
+                    null
+                } else {
+                    val label = category.promptLabel.trim().ifBlank { category.title }
+                    "$label: ${selectedValues.joinToString(", ")}."
+                }
+            }
+        val preferenceSection = if (preferenceLines.isEmpty()) {
+            "Interests: highlights, local food. Budget: moderate."
+        } else {
+            preferenceLines.joinToString("\n")
+        }
+        return buildBundleFromPreferences(
+            destination = destination,
+            startDate = startDate,
+            endDate = endDate,
+            preferenceSection = preferenceSection
+        )
+    }
+
+    fun buildOfflinePrompt(
+        destination: String,
+        startDate: String,
+        endDate: String,
         interests: List<String>,
         budget: BudgetTier
     ): AiPromptBundle {
-        val cleanDest = destination.trim().ifBlank { "Kyoto, Japan" }
         val cleanInterests = interests.takeIf { it.isNotEmpty() }?.joinToString(", ") ?: "highlights, local food"
+        return buildBundleFromPreferences(
+            destination = destination,
+            startDate = startDate,
+            endDate = endDate,
+            preferenceSection = "Interests: $cleanInterests. Budget: ${budget.promptValue}."
+        )
+    }
+
+    private fun buildBundleFromPreferences(
+        destination: String,
+        startDate: String,
+        endDate: String,
+        preferenceSection: String
+    ): AiPromptBundle {
+        val cleanDest = destination.trim().ifBlank { "Kyoto, Japan" }
         val prompt = """
             Plan a trip to $cleanDest from $startDate to $endDate.
-            Interests: $cleanInterests. Budget: ${budget.promptValue}.
+            $preferenceSection
             Group stops logically by neighborhood to minimize transit time.
             Return ONLY a valid JSON object inside a ```json code block matching this exact schema:
             {

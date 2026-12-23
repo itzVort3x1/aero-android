@@ -5,8 +5,9 @@ import com.aero.travel.data.trips.DraftParseResult
 import com.aero.travel.data.trips.SampleRouteCatalog
 import com.aero.travel.domain.trips.AiDraftTrip
 import com.aero.travel.domain.trips.AiPromptBundle
-import com.aero.travel.domain.trips.BudgetTier
+import com.aero.travel.domain.trips.DefaultPromptCatalog
 import com.aero.travel.domain.trips.OnlineViewer
+import com.aero.travel.domain.trips.PromptCategory
 import com.aero.travel.domain.trips.SampleRouteTemplate
 import com.aero.travel.domain.trips.ShareLinkInfo
 import com.aero.travel.domain.trips.TripDetail
@@ -36,19 +37,19 @@ data class TripsUiState(
     val isCreatingBlankTrip: Boolean = false,
     val blankTripError: String? = null,
 
-    // BYO-AI 3-Step Wizard State
+    // BYO-AI 3-Step Wizard State (server-driven categories with offline defaults)
     val byoStep: ByoAiStep = ByoAiStep.REDIRECT,
     val byoDestination: String = "Kyoto, Japan",
     val byoStartDate: String = LocalDate.now().plusDays(14).toString(),
     val byoEndDate: String = LocalDate.now().plusDays(18).toString(),
-    val byoSelectedVibes: List<String> = listOf("Food", "Temples"),
-    val byoBudgetTier: BudgetTier = BudgetTier.MODERATE,
+    val byoCategories: List<PromptCategory> = DefaultPromptCatalog.catalog().categories,
+    val byoSelections: Map<String, Set<String>> = DefaultPromptCatalog.catalog().defaultSelections(),
     val byoPromptBundle: AiPromptBundle = AiDraftParser.buildOfflinePrompt(
         destination = "Kyoto, Japan",
         startDate = LocalDate.now().plusDays(14).toString(),
         endDate = LocalDate.now().plusDays(18).toString(),
-        interests = listOf("Food", "Temples"),
-        budget = BudgetTier.MODERATE
+        categories = DefaultPromptCatalog.catalog().categories,
+        selections = DefaultPromptCatalog.catalog().defaultSelections()
     ),
     val byoRawSharedText: String = "",
     val byoReceivedFromShare: Boolean = false,

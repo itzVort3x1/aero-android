@@ -59,7 +59,7 @@ import com.aero.travel.data.trips.DraftParseResult
 import com.aero.travel.domain.trips.AiDraftStop
 import com.aero.travel.domain.trips.AiDraftTrip
 import com.aero.travel.domain.trips.AiPromptBundle
-import com.aero.travel.domain.trips.BudgetTier
+import com.aero.travel.domain.trips.PromptCategory
 import com.aero.travel.ui.components.AeroChipCategoryGroup
 import com.aero.travel.ui.components.AeroEditableStopRow
 import com.aero.travel.ui.components.AeroFeedbackBanner
@@ -80,33 +80,6 @@ enum class ByoAiStep(val stepNumber: Int, val tabLabel: String) {
     EDIT(3, "3. Edit")
 }
 
-enum class ByoPromptCategoryKey(
-    val title: String,
-    val hintLabel: String,
-    val testTag: String
-) {
-    INTERESTS_AND_VIBES(
-        title = "INTERESTS & VIBES",
-        hintLabel = "MULTI-SELECT",
-        testTag = "byo_category_vibes"
-    ),
-    BUDGET(
-        title = "BUDGET",
-        hintLabel = "SINGLE CHOICE",
-        testTag = "byo_category_budget"
-    )
-}
-
-object ByoAiCatalog {
-    val vibeChips: List<String> = listOf(
-        "Food",
-        "Temples",
-        "Museums",
-        "Nature",
-        "Hidden Cafes"
-    )
-}
-
 /**
  * 6a / 6b / 6c. 3-Step BYO-AI (Claude / ChatGPT — $0 API cost) Add Trip wizard.
  */
@@ -116,8 +89,8 @@ fun ByoAiWizardScreen(
     destination: String,
     startDate: String,
     endDate: String,
-    selectedVibes: List<String>,
-    budgetTier: BudgetTier,
+    categories: List<PromptCategory>,
+    selectedOptionsByCategory: Map<String, Set<String>>,
     promptBundle: AiPromptBundle,
     rawSharedText: String,
     receivedFromAndroidShare: Boolean,
@@ -131,8 +104,7 @@ fun ByoAiWizardScreen(
     onDestinationChange: (String) -> Unit,
     onStartDateChange: (String) -> Unit,
     onEndDateChange: (String) -> Unit,
-    onToggleVibe: (String) -> Unit,
-    onSelectBudget: (BudgetTier) -> Unit,
+    onSelectCategoryOption: (categoryKey: String, optionId: String) -> Unit,
     onLaunchedExternalAi: () -> Unit,
     onRawTextChange: (String) -> Unit,
     onHydrateAndOpenStep3: () -> Unit,
@@ -193,14 +165,13 @@ fun ByoAiWizardScreen(
                 destination = destination,
                 startDate = startDate,
                 endDate = endDate,
-                selectedVibes = selectedVibes,
-                budgetTier = budgetTier,
+                categories = categories,
+                selectedOptionsByCategory = selectedOptionsByCategory,
                 promptBundle = promptBundle,
                 onDestinationChange = onDestinationChange,
                 onStartDateChange = onStartDateChange,
                 onEndDateChange = onEndDateChange,
-                onToggleVibe = onToggleVibe,
-                onSelectBudget = onSelectBudget,
+                onSelectCategoryOption = onSelectCategoryOption,
                 onLaunchedExternalAi = onLaunchedExternalAi,
                 onGoToStep2 = { onSelectStep(ByoAiStep.SHARE) }
             )
@@ -237,14 +208,13 @@ private fun ByoStep1Redirect(
     destination: String,
     startDate: String,
     endDate: String,
-    selectedVibes: List<String>,
-    budgetTier: BudgetTier,
+    categories: List<PromptCategory>,
+    selectedOptionsByCategory: Map<String, Set<String>>,
     promptBundle: AiPromptBundle,
     onDestinationChange: (String) -> Unit,
     onStartDateChange: (String) -> Unit,
     onEndDateChange: (String) -> Unit,
-    onToggleVibe: (String) -> Unit,
-    onSelectBudget: (BudgetTier) -> Unit,
+    onSelectCategoryOption: (categoryKey: String, optionId: String) -> Unit,
     onLaunchedExternalAi: () -> Unit,
     onGoToStep2: () -> Unit
 ) {
@@ -302,33 +272,22 @@ private fun ByoStep1Redirect(
                 )
             }
 
-            AeroChipCategoryGroup(
-                title = ByoPromptCategoryKey.INTERESTS_AND_VIBES.title,
-                trailingHint = if (selectedVibes.isEmpty()) {
-                    ByoPromptCategoryKey.INTERESTS_AND_VIBES.hintLabel
-                } else {
-                    "${selectedVibes.size} SELECTED"
-                },
-                items = ByoAiCatalog.vibeChips,
-                labelFor = { it },
-                isSelected = { it in selectedVibes },
-                onItemClick = onToggleVibe,
-                itemTestTag = { "byo_vibe_$it" },
-                modifier = Modifier.testTag(ByoPromptCategoryKey.INTERESTS_AND_VIBES.testTag)
-            )
-
-            HorizontalDivider(color = palette.border)
-
-            AeroChipCategoryGroup(
-                title = ByoPromptCategoryKey.BUDGET.title,
-                trailingHint = ByoPromptCategoryKey.BUDGET.hintLabel,
-                items = BudgetTier.entries,
-                labelFor = { it.chipLabel },
-                isSelected = { it == budgetTier },
-                onItemClick = onSelectBudget,
-                itemTestTag = { "byo_budget_${it.name}" },
-                modifier = Modifier.testTag(ByoPromptCategoryKey.BUDGET.testTag)
-            )
+            categories.forEachIndexed { index, category ->
+                if (index > 0) {
+                    HorizontalDivider(color = palette.border)
+                }
+                val selectedIds = selectedOptionsByCategory[category.key].orEmpty()
+                AeroChipCategoryGroup(
+                    title = category.title,
+                    trailingHint = category.trailingHint(selectedIds),
+                    items = category.options,
+                    labelFor = { it.label },
+                    isSelected = { it.id in selectedIds },
+                    onItemClick = { option -> onSelectCategoryOption(category.key, option.id) },
+                    itemTestTag = { option -> "byo_option_${category.key}_${option.id}" },
+                    modifier = Modifier.testTag("byo_category_${category.key}")
+                )
+            }
 
             Surface(
                 shape = RoundedCornerShape(14.dp),

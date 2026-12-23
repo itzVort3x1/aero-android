@@ -3,9 +3,14 @@ package com.aero.travel.ui.trips
 import com.aero.travel.data.trips.DraftParseResult
 import com.aero.travel.data.trips.SampleRouteCatalog
 import com.aero.travel.domain.trips.AddStopInput
+import com.aero.travel.domain.trips.DefaultPromptCatalog
 import com.aero.travel.domain.trips.GroupPoll
 import com.aero.travel.domain.trips.InMemoryTripRepository
 import com.aero.travel.domain.trips.PollOption
+import com.aero.travel.domain.trips.PromptCatalog
+import com.aero.travel.domain.trips.PromptCategory
+import com.aero.travel.domain.trips.PromptCategoryOption
+import com.aero.travel.domain.trips.PromptSelectionMode
 import com.aero.travel.domain.trips.TripRole
 import com.aero.travel.domain.trips.TripStopType
 import kotlinx.coroutines.Dispatchers
@@ -338,5 +343,48 @@ class TripsViewModelTest {
         ).getOrThrow()
         assertNull(plainTransit.groupPoll)
         assertEquals("KIX", plainTransit.transitMeta?.originCode)
+    }
+
+    @Test
+    fun byoAiCatalog_syncsNewServerCategoryPreservesSelectionsAndBuildsDynamicPrompt() = runTest(testDispatcher) {
+        val defaultCatalog = DefaultPromptCatalog.catalog()
+        val paceCategory = PromptCategory(
+            key = "pace",
+            title = "TRIP PACE",
+            selectionMode = PromptSelectionMode.SINGLE,
+            hintLabel = "SINGLE CHOICE",
+            promptLabel = "Pace",
+            sortOrder = 3,
+            options = listOf(
+                PromptCategoryOption("relaxed", "Relaxed", "relaxed", isDefault = false, sortOrder = 1),
+                PromptCategoryOption("balanced", "Balanced", "balanced", isDefault = true, sortOrder = 2),
+                PromptCategoryOption("packed", "Packed", "packed", isDefault = false, sortOrder = 3)
+            )
+        )
+        val repo = InMemoryTripRepository(
+            initialPromptCatalog = PromptCatalog(
+                versionHash = 42L,
+                categories = defaultCatalog.categories + paceCategory
+            )
+        )
+        val viewModel = TripsViewModel(repo)
+
+        // Customize an existing category before opening wizard
+        viewModel.onSelectByoCategoryOption("interests", "museums")
+        assertEquals(setOf("food", "temples", "museums"), viewModel.uiState.value.byoSelections["interests"])
+
+        // Opening wizard loads updated 3-category catalog while preserving existing picks & initializing Pace default
+        viewModel.openByoAiWizard()
+        runCurrent()
+
+        assertEquals(listOf("interests", "budget", "pace"), viewModel.uiState.value.byoCategories.map { it.key })
+        assertEquals(setOf("food", "temples", "museums"), viewModel.uiState.value.byoSelections["interests"])
+        assertEquals(setOf("balanced"), viewModel.uiState.value.byoSelections["pace"])
+        assertTrue(viewModel.uiState.value.byoPromptBundle.promptText.contains("Pace: balanced."))
+
+        // Toggling single-select 3rd category replaces value cleanly
+        viewModel.onSelectByoCategoryOption("pace", "relaxed")
+        assertEquals(setOf("relaxed"), viewModel.uiState.value.byoSelections["pace"])
+        assertTrue(viewModel.uiState.value.byoPromptBundle.promptText.contains("Pace: relaxed."))
     }
 }
