@@ -8,6 +8,7 @@ import com.aero.travel.domain.auth.AuthResult
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.AuthSignInRequest
 import com.aero.travel.domain.auth.InMemorySessionStore
+import com.aero.travel.domain.auth.ServerAvailability
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -29,6 +30,7 @@ class RemoteAuthRepositoryTest {
 
     private lateinit var server: MockWebServer
     private lateinit var sessionStore: InMemorySessionStore
+    private lateinit var authApi: AeroAuthApi
     private lateinit var repository: RemoteAuthRepository
 
     @Before
@@ -47,6 +49,7 @@ class RemoteAuthRepositoryTest {
             okHttpClient = client
         )
         val api = retrofit.create(AeroAuthApi::class.java)
+        this.authApi = api
 
         repository = RemoteAuthRepository(
             strategies = listOf(
@@ -285,6 +288,22 @@ class RemoteAuthRepositoryTest {
         assertEquals(
             "https://lh3.googleusercontent.com/a/token-claim=s96-c",
             claimRes.session.user.avatarUrl
+        )
+    }
+
+    @Test
+    fun serverAvailabilityChecker_reportsAvailableOn200AndUnavailableOn503() = runTest {
+        val checker = BackendServerAvailabilityChecker(authApi, ApiErrorParser())
+
+        server.enqueue(MockResponse().setResponseCode(200).setBody("""{"status":"UP"}"""))
+        assertEquals(ServerAvailability.Available, checker.checkAvailability())
+
+        server.enqueue(MockResponse().setResponseCode(503).setBody("<html>Waking up</html>"))
+        val unavailable = checker.checkAvailability()
+        assertTrue(unavailable is ServerAvailability.Unavailable)
+        assertEquals(
+            ApiErrorParser.SERVER_UNAVAILABLE_WAKING_MESSAGE,
+            (unavailable as ServerAvailability.Unavailable).message
         )
     }
 

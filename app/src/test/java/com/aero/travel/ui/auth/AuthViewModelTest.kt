@@ -11,6 +11,7 @@ import com.aero.travel.domain.auth.AuthResult
 import com.aero.travel.domain.auth.AuthSession
 import com.aero.travel.domain.auth.AuthSignInRequest
 import com.aero.travel.domain.auth.PassportTripSummary
+import com.aero.travel.domain.auth.ServerAvailability
 import com.aero.travel.domain.media.AvatarImageLoader
 import com.aero.travel.domain.preferences.AeroToggleKey
 import com.aero.travel.domain.preferences.FixedOfflineCacheStatsProvider
@@ -370,6 +371,40 @@ class AuthViewModelTest {
         runCurrent()
         assertEquals(1, populatedTripsRepo.clearCacheCount)
         assertEquals(AeroRoute.Login, authWithTrips.uiState.value.route)
+    }
+
+    @Test
+    fun continueWithGoogle_stopsWithServerUnavailableAndSkipsGoogleWhenServerIsWakingUp() = runTest(testDispatcher) {
+        var googleClientInvoked = false
+        var warmUpCalled = 0
+        val googleClient = object : GoogleIdTokenClient {
+            override suspend fun requestGoogleIdToken(activityContext: Context): GoogleCredentialResult {
+                googleClientInvoked = true
+                return GoogleCredentialResult.Error("Should not be called while server is unavailable")
+            }
+        }
+        val viewModel = AuthViewModel(
+            authRepository = FakeAuthRepository(),
+            googleIdTokenClient = googleClient,
+            serverAvailabilityChecker = {
+                ServerAvailability.Unavailable("Server is not available right now (it may be waking up).")
+            },
+            warmUpServer = { warmUpCalled++ }
+        )
+
+        runCurrent()
+        assertEquals(1, warmUpCalled)
+
+        viewModel.onContinueWithGoogle(dummyContext)
+        runCurrent()
+
+        assertFalse(googleClientInvoked)
+        assertFalse(viewModel.uiState.value.isSubmittingGoogle)
+        assertEquals(AeroRoute.Login, viewModel.uiState.value.route)
+        assertEquals(
+            "Server is not available right now (it may be waking up).",
+            viewModel.uiState.value.errorMessage
+        )
     }
 
     companion object {

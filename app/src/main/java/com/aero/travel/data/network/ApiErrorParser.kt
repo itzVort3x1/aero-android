@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import retrofit2.HttpException
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 
@@ -23,12 +25,10 @@ class ApiErrorParser(
 ) {
     fun toUserMessage(throwable: Throwable): String = when (throwable) {
         is HttpException -> parseHttpException(throwable)
-        is SocketTimeoutException ->
-            "AERO server took too long to respond (it may be waking up). Please try again."
-        is UnknownHostException ->
-            "No internet connection or cannot reach AERO server."
-        is IOException ->
-            "Network error while contacting AERO server. Please retry."
+        is UnknownHostException -> SERVER_UNREACHABLE_MESSAGE
+        is SocketTimeoutException, is InterruptedIOException -> SERVER_UNAVAILABLE_WAKING_MESSAGE
+        is ConnectException -> SERVER_UNAVAILABLE_WAKING_MESSAGE
+        is IOException -> SERVER_UNAVAILABLE_NETWORK_MESSAGE
         else ->
             throwable.message?.takeIf { it.isNotBlank() }
                 ?: "Unexpected error while signing in."
@@ -47,9 +47,18 @@ class ApiErrorParser(
         return when (ex.code()) {
             400 -> "Invalid sign-in request."
             401, 403 -> "Google token was rejected by AERO backend. Verify GOOGLE_CLIENT_ID matches."
-            503 -> "AERO Google Sign-In is not configured on the server yet."
-            in 500..599 -> "AERO server error (${ex.code()}). Please try again shortly."
+            502, 503, 504 -> SERVER_UNAVAILABLE_WAKING_MESSAGE
+            in 500..599 -> "Server is not available right now (HTTP ${ex.code()}). Please try again shortly."
             else -> "Request failed with HTTP ${ex.code()}."
         }
+    }
+
+    companion object {
+        const val SERVER_UNAVAILABLE_WAKING_MESSAGE =
+            "Server is not available right now (it may be waking up). Please wait ~45 seconds and try again."
+        const val SERVER_UNAVAILABLE_NETWORK_MESSAGE =
+            "Server is not available right now. Check your connection and try again."
+        const val SERVER_UNREACHABLE_MESSAGE =
+            "Server is not reachable. Check your internet connection and try again."
     }
 }

@@ -16,6 +16,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.UUID
 
 sealed interface GoogleCredentialResult {
@@ -33,6 +34,50 @@ sealed interface GoogleCredentialResult {
 interface GoogleIdTokenClient {
     suspend fun requestGoogleIdToken(activityContext: Context): GoogleCredentialResult
     suspend fun clearCredentialState() {}
+}
+
+/**
+ * Maps Credential Manager exceptions to user-safe messages without misattributing
+ * cancellations or transient network outages to OAuth SHA-1 registration.
+ */
+internal object CredentialErrorMapper {
+
+    fun mapCancellation(errorMessage: String?): GoogleCredentialResult {
+        if (isNetworkOrServiceUnavailable(errorMessage)) {
+            return GoogleCredentialResult.Error(
+                "Google Sign-In couldn't reach the network right now. Check your connection and try again."
+            )
+        }
+        return GoogleCredentialResult.Cancelled(
+            reason = "Google sign-in didn't complete. Please try again."
+        )
+    }
+
+    fun mapNoCredential(errorMessage: String?): String {
+        if (isNetworkOrServiceUnavailable(errorMessage)) {
+            return "Google Sign-In is temporarily unavailable. Check your connection and try again."
+        }
+        return "No Google account available for sign-in on this device. Make sure a Google account is active and try again."
+    }
+
+    fun mapGenericException(errorMessage: String?): String {
+        if (isNetworkOrServiceUnavailable(errorMessage)) {
+            return "Google Sign-In is temporarily unavailable. Check your connection and try again."
+        }
+        return errorMessage?.takeIf { it.isNotBlank() } ?: "Google sign-in failed. Please try again."
+    }
+
+    private fun isNetworkOrServiceUnavailable(raw: String?): Boolean {
+        val lower = raw?.lowercase(Locale.US) ?: return false
+        return lower.contains("network") ||
+            lower.contains("timeout") ||
+            lower.contains("timed out") ||
+            lower.contains("connection") ||
+            lower.contains("unavailable") ||
+            lower.contains("offline") ||
+            lower.contains("status code: 7") ||
+            lower.contains("status code: 16")
+    }
 }
 
 /**
@@ -80,14 +125,12 @@ class CredentialManagerGoogleIdTokenClient(
                 GoogleCredentialResult.Error("Unexpected credential type returned by Google.")
             }
         } catch (ex: GetCredentialCancellationException) {
-            Log.w(TAG, "Google sign-in cancelled/aborted: type=${ex.type} msg=${ex.errorMessage}")
-            GoogleCredentialResult.Cancelled(
-                reason = "Google sign-in didn't complete. If you chose an account and it closed, register com.aero.travel's SHA-1 in Google Cloud Console."
-            )
+            Log.w(TAG, "Google sign-in cancelled/aborted (check Logcat if unexpected): type=${ex.type} msg=${ex.errorMessage}")
+            CredentialErrorMapper.mapCancellation(ex.errorMessage?.toString())
         } catch (ex: NoCredentialException) {
-            Log.w(TAG, "No Google credential available: ${ex.errorMessage}")
+            Log.w(TAG, "No Google credential available (verify Google account & SHA-1 if 28444): ${ex.errorMessage}")
             GoogleCredentialResult.Error(
-                "No Google credential matched. Check that a Google account is signed in and com.aero.travel's SHA-1 is registered in Google Cloud."
+                CredentialErrorMapper.mapNoCredential(ex.errorMessage?.toString())
             )
         } catch (ex: GetCredentialProviderConfigurationException) {
             Log.w(TAG, "Credential Manager provider missing: ${ex.errorMessage}")
@@ -99,7 +142,9 @@ class CredentialManagerGoogleIdTokenClient(
             GoogleCredentialResult.Error(ex.message ?: "Failed to parse Google ID token.")
         } catch (ex: GetCredentialException) {
             Log.w(TAG, "Credential Manager error: ${ex::class.java.simpleName} type=${ex.type} msg=${ex.errorMessage}")
-            GoogleCredentialResult.Error(ex.errorMessage?.toString() ?: "Google sign-in failed.")
+            GoogleCredentialResult.Error(
+                CredentialErrorMapper.mapGenericException(ex.errorMessage?.toString())
+            )
         }
     }
 

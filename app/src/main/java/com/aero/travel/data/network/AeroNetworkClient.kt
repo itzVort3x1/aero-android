@@ -76,12 +76,19 @@ object AeroNetworkFactory {
         tokenProvider: () -> String?,
         onUnauthorized: () -> Unit = {}
     ): OkHttpClient = OkHttpClient.Builder()
-        // Render free tier can take 30-50s on cold wake-up
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        // Render free tier can take ~45s+ on cold wake-up
+        .connectTimeout(25, TimeUnit.SECONDS)
+        .readTimeout(75, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .addInterceptor(AeroTelemetryHeadersInterceptor(appVersion))
         .addInterceptor(AeroAuthTokenInterceptor(tokenProvider, onUnauthorized))
+        .build()
+
+    fun createHealthCheckOkHttpClient(appVersion: String): OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(5, TimeUnit.SECONDS)
+        .readTimeout(5, TimeUnit.SECONDS)
+        .callTimeout(6, TimeUnit.SECONDS)
+        .addInterceptor(AeroTelemetryHeadersInterceptor(appVersion))
         .build()
 
     fun createPublicMediaOkHttpClient(): OkHttpClient = OkHttpClient.Builder()

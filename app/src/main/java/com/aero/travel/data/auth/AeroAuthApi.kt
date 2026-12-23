@@ -1,6 +1,7 @@
 package com.aero.travel.data.auth
 
 import kotlinx.serialization.Serializable
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.GET
 import retrofit2.http.POST
@@ -48,6 +49,9 @@ interface AeroAuthApi {
 
     @POST("api/auth/dev-login")
     suspend fun devLogin(@Body request: DevLoginRequest): AuthResponse
+
+    @GET("actuator/health")
+    suspend fun checkHealth(): Response<Unit>
 
     @GET("api/trips")
     suspend fun listMyTrips(): List<TripSummaryDto>
